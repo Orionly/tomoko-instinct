@@ -42,6 +42,7 @@ from core.dna_ml_tuner import (
     slice_candles_at_timestamp,
 )
 from core.battle_record_engine import compute_weekend_diagnostics
+from core.weekly_leaderboard import compute_weekly_leaderboard, print_weekly_leaderboard
 
 
 def print_battle_record_diagnostics(symbol: str = "ALL"):
@@ -149,6 +150,7 @@ def run_weekend_comparison(
     purge_archive: bool = False,
     n_trials: int = 160,
     dry_run: bool = False,
+    target_week: str = None,
 ):
     print("=" * 76)
     print(f"  TOMOKO INSTINCT // WEEKEND COMPARISON & ML FINE-TUNING SUITE [{symbol}]")
@@ -159,6 +161,8 @@ def run_weekend_comparison(
         print(f"[i] No ingested trader markups found for {symbol}.")
         print("    Snap charts in Tomoko's TradingView Terminal and run `/dna` during the week to build training data.")
         print_battle_record_diagnostics(symbol="ALL")
+        lb = compute_weekly_leaderboard(target_week=target_week, save_json=True, dry_run=dry_run)
+        print_weekly_leaderboard(lb, saved=not dry_run)
         return
 
     print(f"[*] Loaded {len(snapshots)} unified benchmark snapshot(s) + {len(executed_trades)} trade(s) for {symbol}.\n")
@@ -466,6 +470,10 @@ def run_weekend_comparison(
     # Weekend BattleRecord Tuning Diagnostics (across all archived & ledger battles)
     print_battle_record_diagnostics(symbol="ALL")
 
+    # Overall Weekly Performance Leaderboard (LongBerg | BroQal | Al Hatta | Tomoko)
+    lb = compute_weekly_leaderboard(target_week=target_week, save_json=True, dry_run=dry_run)
+    print_weekly_leaderboard(lb, saved=not dry_run)
+
     # -------------------------------------------------------------
     # Post-Tune Weekly Archive Purge
     # -------------------------------------------------------------
@@ -490,11 +498,16 @@ if __name__ == "__main__":
     parser.add_argument("--purge-archive", action="store_true", help="Purge the weekly raw screenshot images after running fine-tuning comparison")
     parser.add_argument("--battle-only", action="store_true", help="Run only the Weekend BattleRecord Tuning Diagnostics (skip markup comparison)")
     parser.add_argument("--all-pairs", action="store_true", help="With --battle-only, analyze all pairs instead of only --symbol")
+    parser.add_argument("--leaderboard-only", action="store_true", help="Run only the Overall Weekly Performance Leaderboard (LongBerg, BroQal, Al Hatta, Tomoko)")
+    parser.add_argument("--week", default=None, help="Target ISO week for leaderboard (e.g., 2026-W49; default: latest active week)")
     args = parser.parse_args()
 
     if args.reset_defaults:
         removed = reset_tuned_params()
         print("[RESET] Removed calibrated ML parameters; factory defaults active." if removed else "[RESET] Already using factory defaults.")
+    elif args.leaderboard_only:
+        lb = compute_weekly_leaderboard(target_week=args.week, save_json=True, dry_run=args.dry_run)
+        print_weekly_leaderboard(lb, saved=not args.dry_run)
     elif args.battle_only:
         print_battle_record_diagnostics(symbol="ALL" if args.all_pairs else args.symbol)
     else:
@@ -505,4 +518,5 @@ if __name__ == "__main__":
             purge_archive=args.purge_archive,
             n_trials=args.trials,
             dry_run=args.dry_run,
+            target_week=args.week,
         )

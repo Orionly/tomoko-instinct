@@ -30,9 +30,14 @@ Use this workflow on weekends (Saturday/Sunday) after the trading week closes to
      ```powershell
      python scripts/weekend_comparison.py --reset-defaults
      ```
+   - If the user asks only for the weekly leaderboard (e.g., `/tune leaderboard`):
+     ```powershell
+     python scripts/weekend_comparison.py --leaderboard-only
+     ```
 
 3. **Weekend Scorecard Output**:
    - Present a clean, concise executive summary covering:
+     - **Overall Weekly Performance Leaderboard** (`LongBerg`, `BroQal`, `Al Hatta`, `Tomoko (XAUUSD)`, `Tomoko (All 7 Pairs)`, and `TG + Tomoko Confluent` — This Week + All-Time Cumulative + Week-over-Week Net R Trend, with `BREAKEVEN` included at `0.0R` and Tomoko `ACTIVE_EXPIRED` excluded; persisted to `data/weekly_leaderboard.json`)
      - **ML Stage & Progression** (`STAGE_1_OPTUNA`, `STAGE_1_5_LOGREG`, or `STAGE_2_LIGHTGBM`) and sample count
      - **Before vs. After Scorecard** (Zone Match Recall %, Mean IoU, 50% CE Offset)
      - **Point-in-Time Trade Confluence & Audited Win Rate** (`TP_HIT` vs `SL_HIT`)
