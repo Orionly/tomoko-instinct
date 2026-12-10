@@ -187,6 +187,14 @@ def get_us_catalyst_predictor():
         )
     return _us_catalyst_predictor
 
+
+def get_fomc_intel_engine():
+    from core.fomc_engine import get_fomc_engine
+    return get_fomc_engine(
+        price_engine=get_price_engine(),
+        macro_engine=get_macro_engine(),
+    )
+
 # Calendar module globals - ensure same module instances, not new instances
 
 
@@ -253,6 +261,10 @@ async def lifespan(_app: FastAPI):
     _get_ea_calendar()
     get_battle_record_engine()
     get_session_briefing_engine()
+    try:
+        get_fomc_intel_engine()
+    except Exception as e:
+        log.warning("FOMCEngine startup init note: %s", e)
     yield
 
 
@@ -890,6 +902,10 @@ def get_pair_deep(symbol: str):
         )
     except Exception as e:
         catalyst_pred = {"status": "ERROR", "symbol": symbol, "error": str(e)}
+    try:
+        fomc_summary = get_fomc_intel_engine().get_pair_deepdive_summary(symbol)
+    except Exception as e:
+        fomc_summary = {"available": False, "error": str(e)}
     return sanitize_for_json({
         "symbol": symbol,
         "currencies": currencies,
@@ -912,6 +928,7 @@ def get_pair_deep(symbol: str):
         "trap_radar": traps,
         "macro_scenarios": scenarios,
         "catalyst_prediction": catalyst_pred,
+        "fomc_summary": fomc_summary,
         "heatmap": heatmap_row,
         "calendar": upcoming,
         "calendar_count": len(upcoming),
@@ -991,6 +1008,44 @@ def get_geopolitical_shocks(max_age_minutes: int = 60):
         })
     except Exception as e:
         return {"active": False, "count": 0, "shocks": [], "error": str(e)}
+
+
+# --- FOMC Statement, Dot-Plot, Presser & Minutes Summarizer Routes ---------- #
+class FOMCSummarizePayload(BaseModel):
+    force: bool = True
+    meeting_date: Optional[str] = None
+    custom_text: Optional[str] = None
+    title: Optional[str] = None
+
+
+@app.get("/api/fomc/latest")
+def get_fomc_latest(symbol: Optional[str] = None, meeting_date: Optional[str] = None):
+    """Retrieve cached FOMC decision, surprise, 2-phase market reaction, and pair read-through."""
+    try:
+        engine = get_fomc_intel_engine()
+        return sanitize_for_json(engine.get_latest_payload(symbol=symbol, meeting_date=meeting_date))
+    except Exception as e:
+        return {"latest": None, "meetings": [], "error": str(e)}
+
+
+@app.post("/api/fomc/summarize")
+def trigger_fomc_summarize(payload: Optional[FOMCSummarizePayload] = None):
+    """Catch up / refresh latest FOMC summary from Fed sources, or summarize pasted transcript text."""
+    try:
+        engine = get_fomc_intel_engine()
+        if payload and payload.custom_text and payload.custom_text.strip():
+            custom = engine.summarize_custom_text(
+                raw_text=payload.custom_text,
+                title=(payload.title or "Custom FOMC Transcript / Text").strip(),
+            )
+            return sanitize_for_json({"success": True, "custom_summary": custom, **engine.get_latest_payload()})
+        res = engine.sync_latest(
+            force=(payload.force if payload else True),
+            meeting_date=(payload.meeting_date if payload else None),
+        )
+        return sanitize_for_json({"success": True, **res})
+    except Exception as e:
+        return {"success": False, "error": str(e)}
 
 
 # --- Pre-Session Battle-Plan & Macro Scenario Routes ------------------------ #

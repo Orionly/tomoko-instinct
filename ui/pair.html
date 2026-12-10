@@ -999,6 +999,38 @@
 
   footer.bar{ padding:10px 18px; border-top:1px solid var(--border); background:rgba(12,17,27,.85);
     font-family:'JetBrains Mono',monospace; font-size:10.5px; color:var(--muted); display:flex; justify-content:space-between; align-items:center; }
+
+  /* ================= FOMC DEEPDIVE SECTION ================= */
+  .fomc-dd-pill{
+    font-family:'JetBrains Mono',monospace; font-size:10px; font-weight:800; padding:3px 9px;
+    border-radius:999px; letter-spacing:.05em; text-transform:uppercase;
+  }
+  .fomc-dd-pill.HAWKISH,.fomc-dd-pill.BEARISH{ background:rgba(255,90,121,0.18); color:#FF5A79; border:1px solid rgba(255,90,121,0.45); }
+  .fomc-dd-pill.DOVISH,.fomc-dd-pill.BULLISH{ background:rgba(0,255,136,0.16); color:#00FF88; border:1px solid rgba(0,255,136,0.42); }
+  .fomc-dd-pill.MIXED_WHIPSAW,.fomc-dd-pill.MIXED,.fomc-dd-pill.RANGE{ background:rgba(255,184,0,0.16); color:#FFB800; border:1px solid rgba(255,184,0,0.42); }
+  .fomc-dd-pill.NEUTRAL_HOLD{ background:rgba(0,229,255,0.14); color:#00E5FF; border:1px solid rgba(0,229,255,0.4); }
+  .fomc-dd-banner{
+    margin-top:8px; padding:10px 12px; border-radius:8px; background:rgba(0,229,255,0.06);
+    border:1px solid rgba(0,229,255,0.28); font-size:12px; color:#E2E8F0; line-height:1.5;
+  }
+  .fomc-dd-metrics{ display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin-top:10px; }
+  @media(max-width:760px){ .fomc-dd-metrics{ grid-template-columns:repeat(2, 1fr); } }
+  .fomc-dd-metric{
+    background:rgba(12,17,27,0.72); border:1px solid var(--border); border-radius:8px; padding:8px 10px;
+  }
+  .fomc-dd-metric .k{ font-family:'JetBrains Mono',monospace; font-size:9px; color:var(--muted); text-transform:uppercase; }
+  .fomc-dd-metric .v{ font-family:'JetBrains Mono',monospace; font-size:13px; font-weight:800; color:#fff; margin-top:3px; }
+  .fomc-dd-metric .s{ font-size:10px; color:#94A3B8; margin-top:2px; }
+  .fomc-dd-grid{ display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px; }
+  @media(max-width:820px){ .fomc-dd-grid{ grid-template-columns:1fr; } }
+  .fomc-dd-box{
+    background:rgba(12,17,27,0.72); border:1px solid var(--border); border-radius:8px; padding:10px 12px;
+  }
+  .fomc-dd-box h4{
+    margin:0 0 6px 0; font-family:'JetBrains Mono',monospace; font-size:10.5px; color:var(--cyan); text-transform:uppercase; letter-spacing:.05em;
+  }
+  .fomc-dd-box ul{ margin:0; padding-left:16px; display:flex; flex-direction:column; gap:4px; }
+  .fomc-dd-box li{ font-size:11.5px; color:#CBD5E1; line-height:1.45; }
 </style>
 </head>
 <body>
@@ -1327,6 +1359,24 @@
           <span>🛡️</span>
           <span id="bp-advisory-text">Institutional Discipline: Avoid chasing extreme wicks. Allow price to test EMA21 or value boundaries before committing risk.</span>
         </div>
+      </div>
+    </section>
+
+    <!-- 2A. FOMC DECISION & PAIR MARKET EFFECT -->
+    <section id="fomc-impact-panel" class="panel" style="margin-top:12px;">
+      <div class="panel-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <h3 class="panel-title">
+          <span>🏛️ FOMC Summary &amp; Pair Market Effect</span>
+        </h3>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="panel-subtitle" id="fomc-dd-meeting-label">Latest Fed Decision</span>
+          <span class="fomc-dd-pill NEUTRAL_HOLD" id="fomc-dd-stance">SYNCING</span>
+          <span class="fomc-dd-pill NEUTRAL_HOLD" id="fomc-dd-pair-bias" style="display:none;">MIXED</span>
+          <button id="fomc-dd-refresh-btn" class="bp-refresh-btn" onclick="forceRefreshPairFomc()" title="Refresh latest FOMC summary from federalreserve.gov">🔄 Refresh</button>
+        </div>
+      </div>
+      <div id="fomc-dd-content">
+        <div style="font-size:11.5px;color:#94a3b8;padding:6px 0;">Loading latest FOMC summary &amp; pair reaction…</div>
       </div>
     </section>
 
@@ -2746,17 +2796,28 @@ function toggleDzLabels(){
   updateDzSvgOverlay(CURRENT_SCAN_DATA ? CURRENT_SCAN_DATA.price : 0, dp(CURRENT_SCAN_DATA ? CURRENT_SCAN_DATA.symbol : ''));
 }
 
-let dzTzMode = localStorage.getItem('dz_timezone') || 'NY'; // 'NY' (UTC-5), 'MYT' (UTC+8), 'UTC' (0)
-const DZ_TZ_OFFSETS = {
-  'NY': -5 * 3600,
-  'MYT': 8 * 3600,
-  'UTC': 0,
-};
-const DZ_TZ_LABELS = {
-  'NY': '🌐 NY (UTC-5)',
-  'MYT': '🌐 MYT (UTC+8)',
-  'UTC': '🌐 UTC',
-};
+let dzTzMode = localStorage.getItem('dz_timezone') || 'NY'; // 'NY' (America/New_York EST/EDT), 'MYT' (UTC+8), 'UTC' (0)
+function getNyUtcOffsetSec(){
+  try{
+    const now = new Date();
+    const nyStr = now.toLocaleString('en-US', { timeZone: 'America/New_York' });
+    const utcStr = now.toLocaleString('en-US', { timeZone: 'UTC' });
+    return Math.round((new Date(nyStr).getTime() - new Date(utcStr).getTime()) / 1000);
+  }catch(e){
+    return -5 * 3600;
+  }
+}
+function getDzTzOffsetSec(mode){
+  if(mode === 'MYT') return 8 * 3600;
+  if(mode === 'UTC') return 0;
+  return getNyUtcOffsetSec();
+}
+function getDzTzLabel(mode){
+  if(mode === 'MYT') return '🌐 MYT (UTC+8)';
+  if(mode === 'UTC') return '🌐 UTC';
+  const hrs = Math.round(getNyUtcOffsetSec() / 3600);
+  return `🌐 NY (UTC${hrs >= 0 ? '+' : ''}${hrs})`;
+}
 
 function toggleDzTimezone(){
   const modes = ['NY', 'MYT', 'UTC'];
@@ -2764,7 +2825,7 @@ function toggleDzTimezone(){
   dzTzMode = modes[nextIdx];
   localStorage.setItem('dz_timezone', dzTzMode);
   const btn = $('dz-tz-btn');
-  if(btn) btn.textContent = DZ_TZ_LABELS[dzTzMode];
+  if(btn) btn.textContent = getDzTzLabel(dzTzMode);
   if(CURRENT_SCAN_DATA){
     fetchAndRenderDzCandles(CURRENT_SCAN_DATA.symbol, ACTIVE_DZ_TF, CURRENT_SCAN_DATA.price, true);
   }
@@ -3195,7 +3256,7 @@ async function fetchAndRenderDzCandles(sym, tf, curPrice, forceReload = false){
     });
 
     const isFirstLoad = !dzChartInitialized || dzChartTf !== tfUpper || dzChartSymbol !== sym;
-    const tzOffset = DZ_TZ_OFFSETS[dzTzMode] || 0;
+    const tzOffset = getDzTzOffsetSec(dzTzMode);
     const rawCandles = data.candles || [];
     const candles = rawCandles.map(c => ({
       ...c,
@@ -3213,7 +3274,7 @@ async function fetchAndRenderDzCandles(sym, tf, curPrice, forceReload = false){
     window._dzLastFetchTime = Math.floor(Date.now() / 1000);
 
     const tzBtn = $('dz-tz-btn');
-    if(tzBtn) tzBtn.textContent = DZ_TZ_LABELS[dzTzMode] || '🌐 NY (UTC-5)';
+    if(tzBtn) tzBtn.textContent = getDzTzLabel(dzTzMode);
 
     dzChartTf = tfUpper;
     dzChartSymbol = sym;
@@ -3675,6 +3736,123 @@ function renderTelemetry(scan){
   `;
 }
 
+/* FOMC Deepdive Renderer */
+function renderFomcDeepdive(fomcPayload){
+  const contentEl = $('fomc-dd-content');
+  const lblEl = $('fomc-dd-meeting-label');
+  const stanceEl = $('fomc-dd-stance');
+  const pairBiasEl = $('fomc-dd-pair-bias');
+  if(!contentEl) return;
+
+  if(!fomcPayload || !fomcPayload.available || !fomcPayload.latest){
+    if(stanceEl){ stanceEl.className = 'fomc-dd-pill NEUTRAL_HOLD'; stanceEl.textContent = fomcPayload && fomcPayload.is_generating ? 'SYNCING...' : 'PENDING'; }
+    if(pairBiasEl) pairBiasEl.style.display = 'none';
+    contentEl.innerHTML = `<div style="font-size:11.5px;color:#94a3b8;padding:6px 0;">Awaiting FOMC brief catch-up from federalreserve.gov. Click <b>🔄 Refresh</b> to synthesize immediately.</div>`;
+    return;
+  }
+
+  const f = fomcPayload.latest;
+  const pf = fomcPayload.pair_focus || {};
+  const rt = pf.read_through || (f.pair_read_through && f.pair_read_through[symbol]) || null;
+  const rx = pf.reaction_candles || ((f.market_reaction_data && f.market_reaction_data.pairs) ? f.market_reaction_data.pairs[symbol] : null);
+
+  if(lblEl) lblEl.textContent = `${f.meeting_label || f.meeting_date || 'FOMC'} · ${f.rate_action || ''} (${f.target_range || ''}) · ${f.vote_split || ''}`;
+  const stance = String(f.stance || 'NEUTRAL_HOLD').toUpperCase();
+  if(stanceEl){
+    stanceEl.className = 'fomc-dd-pill ' + stance.replace(/[^A-Z0-9_]/g, '');
+    stanceEl.textContent = stance.replace(/_/g, ' ');
+  }
+  if(pairBiasEl && rt){
+    const pb = String(rt.bias || 'MIXED').toUpperCase();
+    pairBiasEl.style.display = 'inline-block';
+    pairBiasEl.className = 'fomc-dd-pill ' + pb.replace(/[^A-Z0-9_]/g, '');
+    pairBiasEl.textContent = `${symbol}: ${pb}`;
+  } else if(pairBiasEl){
+    pairBiasEl.style.display = 'none';
+  }
+
+  const d = dp(symbol);
+  const rxMetrics = rx ? `
+    <div class="fomc-dd-metrics">
+      <div class="fomc-dd-metric">
+        <div class="k">Pre-FOMC (13:45 ET)</div>
+        <div class="v">${fmt(rx.pre_price, d)}</div>
+        <div class="s">Baseline before 2:00 PM</div>
+      </div>
+      <div class="fomc-dd-metric">
+        <div class="k">Phase 1 (2:00 PM Spike)</div>
+        <div class="v" style="color:${(rx.phase1_chg_pct||0)>=0?'#00FF88':'#FF5A79'};">${rx.phase1_chg_pct!=null?(rx.phase1_chg_pct>=0?'+':'')+rx.phase1_chg_pct+'%':'—'}</div>
+        <div class="s">${fmt(rx.phase1_low, d)} – ${fmt(rx.phase1_high, d)}</div>
+      </div>
+      <div class="fomc-dd-metric">
+        <div class="k">Phase 2 (Presser Close)</div>
+        <div class="v">${fmt(rx.phase2_close, d)}</div>
+        <div class="s">${rx.phase2_chg_pct!=null?(rx.phase2_chg_pct>=0?'+':'')+rx.phase2_chg_pct+'% vs P1':''} · ${esc(String(rx.pattern||'').replace(/_/g,' '))}</div>
+      </div>
+      <div class="fomc-dd-metric">
+        <div class="k">FOMC Battleground</div>
+        <div class="v" style="color:var(--cyan);font-size:12px;">${esc(rx.battleground_range || '—')}</div>
+        <div class="s">Net ${rx.net_chg_pct!=null?(rx.net_chg_pct>=0?'+':'')+rx.net_chg_pct+'%':'—'} (${esc(rx.source_tf||'MT5')})</div>
+      </div>
+    </div>
+  ` : '';
+
+  const decItems = (f.decision_bullets || []).slice(0, 4).map(b => `<li>${esc(b)}</li>`).join('');
+  const surp = f.surprise_section || {};
+  const surpItems = (surp.bullets || []).slice(0, 4).map(b => `<li>${esc(b)}</li>`).join('');
+  const mr = f.market_reaction || {};
+  const p1Items = (mr.phase1_bullets || []).slice(0, 3).map(b => `<li>${esc(b)}</li>`).join('');
+  const p2Items = (mr.phase2_bullets || []).slice(0, 3).map(b => `<li>${esc(b)}</li>`).join('');
+  const minsItems = (f.minutes_highlights || []).slice(0, 3).map(b => `<li>${esc(b)}</li>`).join('');
+
+  contentEl.innerHTML = `
+    <div class="fomc-dd-banner">
+      <div style="font-family:'JetBrains Mono',monospace;font-size:10px;font-weight:800;color:var(--cyan);margin-bottom:4px;">
+        ⚡ ${esc(symbol)} READ-THROUGH ${(rt && rt.battleground_range && rt.battleground_range !== 'N/A') ? `· BATTLEGROUND ${esc(rt.battleground_range)}` : ''}
+      </div>
+      <div>${esc((rt && rt.summary) || f.headline_takeaway || 'FOMC brief synchronized.')}</div>
+    </div>
+    ${rxMetrics}
+    <div class="fomc-dd-grid">
+      <div class="fomc-dd-box">
+        <h4>📋 Decision &amp; ${esc(surp.title || 'Surprise')}</h4>
+        <ul>${decItems}${surpItems}</ul>
+        ${surp.in_short ? `<div style="margin-top:6px;font-size:11px;color:#FDE68A;">${esc(surp.in_short)}</div>` : ''}
+      </div>
+      <div class="fomc-dd-box">
+        <h4>⚡ 2-Phase Market Reaction</h4>
+        ${p1Items ? `<div style="font-size:10.5px;color:#FF5A79;font-weight:700;margin-bottom:3px;">${esc(mr.phase1_title || '2:00 PM Statement + SEP')}</div><ul>${p1Items}</ul>` : ''}
+        ${p2Items ? `<div style="font-size:10.5px;color:#00FF88;font-weight:700;margin:6px 0 3px;">${esc(mr.phase2_title || '2:30 PM Press Conference')}</div><ul>${p2Items}</ul>` : ''}
+        ${minsItems ? `<div style="font-size:10.5px;color:var(--cyan);font-weight:700;margin:6px 0 3px;">Minutes Highlights</div><ul>${minsItems}</ul>` : ''}
+      </div>
+    </div>
+    ${f.bottom_line ? `<div style="margin-top:8px;font-size:11.5px;color:#CBD5E1;padding:7px 10px;border-radius:6px;background:rgba(15,23,42,0.55);border:1px solid rgba(148,163,184,0.16);"><b style="color:#fff;">Bottom Line:</b> ${esc(f.bottom_line)}</div>` : ''}
+  `;
+}
+
+async function forceRefreshPairFomc(){
+  const btn = $('fomc-dd-refresh-btn');
+  if(btn){ btn.disabled = true; btn.textContent = '⏳ Syncing...'; }
+  try{
+    const res = await fetch('/api/fomc/summarize', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ force: true })
+    });
+    if(res.ok){
+      const r2 = await fetch('/api/fomc/latest?symbol=' + encodeURIComponent(symbol));
+      if(r2.ok){
+        const d2 = await r2.json();
+        renderFomcDeepdive({ available: !!d2.latest, is_generating: d2.is_generating, latest: d2.latest, pair_focus: d2.pair_focus });
+      }
+    }
+  }catch(e){
+    console.warn('[FOMC Deepdive] Refresh failed:', e);
+  }finally{
+    if(btn){ btn.disabled = false; btn.textContent = '🔄 Refresh'; }
+  }
+}
+
 /* Master Render */
 function renderAll(d){
   const scan = d.scan || {};
@@ -3703,6 +3881,7 @@ function renderAll(d){
 
   renderBattlePlan(scan, d.ai_battle_plan, d.ai_session_info, d.trap_radar, d.macro_scenarios);
   renderCatalystPrediction(d.catalyst_prediction);
+  renderFomcDeepdive(d.fomc_summary);
   renderScoreBreakdown(scan);
   renderPriceLadder(scan);
   renderDecisionZones(scan);

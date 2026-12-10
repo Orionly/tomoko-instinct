@@ -1514,9 +1514,18 @@ class SessionBriefingEngine:
                 )
 
                 entry_dna_block = build_entry_dna_prompt_block()
+                fomc_block = ""
+                try:
+                    from core.fomc_engine import get_fomc_engine
+                    fomc_ctx = get_fomc_engine(price_engine=self.price_engine, macro_engine=self.macro_engine).get_prompt_context()
+                    if fomc_ctx:
+                        fomc_block = f"\nLATEST FOMC DECISION & MARKET REACTION CONTEXT:\n{fomc_ctx}\n"
+                except Exception:
+                    pass
+
                 user_prompt = f"""You are analyzing live institutional market telemetry heading into {session_title} ({telemetry['day_of_week']}, {telemetry['timestamp_utc']}).
 Generate a comprehensive, tactical institutional battle-plan for EACH of the 7 pairs: EURUSD, GBPUSD, USDJPY, GBPJPY, EURJPY, EURGBP, XAUUSD.
-{grounded_block}{entry_dna_block}
+{grounded_block}{fomc_block}{entry_dna_block}
 LIVE MT5 BROKER TELEMETRY & STRUCTURAL ZONES (100% AUTHORITATIVE FOR ALL PRICE LEVELS):
 {json.dumps(prompt_telemetry, separators=(",", ":"))}
 

@@ -123,12 +123,17 @@ def _fetch_tradingview_spot() -> Dict[str, Dict]:
             if items:
                 gold_item = next((x for x in items if x.get("s") == "OANDA:XAUUSD"), items[0])
                 c, b, a = gold_item.get("d", [0, 0, 0])
-                if b > 0 and a > 0:
-                    mid = round((float(b) + float(a)) / 2.0, 2)
-                    bid = float(b)
-                    ask = float(a)
+                c = float(c or 0)
+                b = float(b or 0)
+                a = float(a or 0)
+                # Guard against stale scanner bid/ask diverging from live close (e.g. frozen metadata)
+                bid_ask_valid = (b > 0 and a > 0 and (c <= 0 or abs(((b + a) / 2.0) - c) <= 2.0))
+                if bid_ask_valid:
+                    mid = round((b + a) / 2.0, 2)
+                    bid = b
+                    ask = a
                 elif c > 0:
-                    mid = float(c)
+                    mid = round(c, 2)
                     bid = round(mid - 0.25, 2)
                     ask = round(mid + 0.25, 2)
                 else:
@@ -172,15 +177,20 @@ def _fetch_tradingview_spot() -> Dict[str, Dict]:
                 pair = fx_map.get(sym)
                 if pair:
                     c, b, a = item.get("d", [0, 0, 0])
+                    c = float(c or 0)
+                    b = float(b or 0)
+                    a = float(a or 0)
                     digits = 3 if "JPY" in pair else 5
                     pt = POINTS_MAP.get(pair, 0.00001)
                     sp = DEFAULT_SPREADS.get(pair, 15)
-                    if b > 0 and a > 0:
-                        mid = round((float(b) + float(a)) / 2.0, digits)
-                        bid = float(b)
-                        ask = float(a)
+                    tol = 0.20 if "JPY" in pair else 0.0020
+                    bid_ask_valid = (b > 0 and a > 0 and (c <= 0 or abs(((b + a) / 2.0) - c) <= tol))
+                    if bid_ask_valid:
+                        mid = round((b + a) / 2.0, digits)
+                        bid = b
+                        ask = a
                     elif c > 0:
-                        mid = float(c)
+                        mid = round(c, digits)
                         bid = round(mid - (sp * pt) / 2.0, digits)
                         ask = round(mid + (sp * pt) / 2.0, digits)
                     else:
@@ -368,10 +378,41 @@ class PriceEngine:
         self._candle_thread = threading.Thread(target=self._candle_refresh_loop, daemon=True, name="candle-refresher")
         self._candle_thread.start()
 
+    @staticmethod
+    def _is_market_open_utc(now_dt: Optional[datetime] = None) -> bool:
+        dt = now_dt or datetime.now(timezone.utc)
+        wd = dt.weekday()  # Mon=0 .. Sun=6
+        if wd == 5:
+            return False
+        if wd == 4 and dt.hour >= 22:
+            return False
+        if wd == 6 and dt.hour < 22:
+            return False
+        return True
+
+    def _count_fresh_mt5_pairs(self, max_age_sec: int = 14400) -> int:
+        """Count how many pairs in config.PAIRS have an up-to-date M15 bar on the active MT5 terminal."""
+        if mt5 is None or not self._mt5_symbol_map:
+            return 0
+        now_utc_ts = time.time()
+        fresh = 0
+        for p, bsym in self._mt5_symbol_map.items():
+            try:
+                r = mt5.copy_rates_from_pos(bsym, mt5.TIMEFRAME_M15, 0, 1)
+                if r is not None and len(r) > 0:
+                    bar_utc_ts = float(r[-1]["time"]) - self._broker_offset_sec
+                    if (now_utc_ts - bar_utc_ts) <= max_age_sec:
+                        fresh += 1
+            except Exception:
+                continue
+        return fresh
+
     def _init_mt5_bridge(self) -> bool:
-        """Connects to Primary MT5 (HFM) or Failover MT5 (VT Markets) with active ping check."""
+        """Connects to Primary MT5 (HFM) or Failover MT5 (VT Markets) with ping + bar-freshness check."""
         if mt5 is None or not getattr(config, "ENABLE_MT5", True):
             return False
+
+        market_open = self._is_market_open_utc()
 
         # 1. Fast attach to currently running terminal (<500ms)
         try:
@@ -382,29 +423,34 @@ class PriceEngine:
                 is_conn = getattr(t_info, "connected", False)
                 c_name = (getattr(t_info, "name", "") or getattr(acc, "company", "")).upper()
                 broker_name = getattr(config, "MT5_SECONDARY_BROKER", "VT_MARKETS") if "VT" in c_name else getattr(config, "MT5_PRIMARY_BROKER", "HFM")
-                
-                # Check connection health (ping must be < 1s / 1,000,000 us)
+
                 if is_conn and ping < 1000000:
                     self.active_broker = broker_name
-                    log.info("[PriceEngine] Attached to healthy running MT5: %s (Account: %s, Ping: %d us)",
-                             self.active_broker, getattr(acc, 'login', '?'), ping)
                     self._resolve_all_mt5_symbols()
                     self._compute_broker_offset()
-                    self.connected = True
-                    return True
+                    fresh_cnt = self._count_fresh_mt5_pairs()
+                    # Only stay attached immediately if all pairs are mapped & bars are fresh (or market is closed)
+                    if len(self._mt5_symbol_map) >= len(config.PAIRS) and (not market_open or fresh_cnt >= len(config.PAIRS)):
+                        log.info("[PriceEngine] Attached to healthy running MT5: %s (Account: %s, Ping: %d us, Fresh: %d/%d)",
+                                 self.active_broker, getattr(acc, 'login', '?'), ping, fresh_cnt, len(config.PAIRS))
+                        self.connected = True
+                        return True
+                    log.warning("[PriceEngine] Attached MT5 %s has incomplete/stale bars (mapped=%d/%d, fresh=%d/%d). Checking failover...",
+                                broker_name, len(self._mt5_symbol_map), len(config.PAIRS), fresh_cnt, len(config.PAIRS))
                 else:
                     log.warning("[PriceEngine] Attached MT5 %s is degraded (connected=%s, ping=%d us). Attempting failover...",
                                 broker_name, is_conn, ping)
         except Exception as e:
             log.debug("[PriceEngine] Running MT5 attach note: %s", e)
 
-        # 2. Launch or switch to healthy broker (Primary first, then Secondary)
+        # 2. Evaluate Primary first, then Secondary, keeping the healthiest terminal with freshest bars
         brokers = [
             (getattr(config, "MT5_PRIMARY_BROKER", "HFM"), getattr(config, "MT5_PRIMARY_PATH", r"C:\Program Files\HFM Metatrader 5\terminal64.exe")),
             (getattr(config, "MT5_SECONDARY_BROKER", "VT_MARKETS"), getattr(config, "MT5_SECONDARY_PATH", r"C:\Program Files\VT Markets (Pty) MT5 Terminal\terminal64.exe")),
         ]
 
-        for name, path in brokers:
+        best_choice = None  # (score_tuple, name, path)
+        for idx, (name, path) in enumerate(brokers):
             try:
                 if os.path.isfile(path):
                     mt5.shutdown()
@@ -416,47 +462,61 @@ class PriceEngine:
                         is_conn = getattr(t_info, "connected", False)
                         if is_conn and ping < 1000000:
                             self.active_broker = name
-                            log.info("[PriceEngine] Connected to MT5: %s (Account: %s, Ping: %d us)",
-                                     name, getattr(acc, 'login', '?'), ping)
                             self._resolve_all_mt5_symbols()
                             self._compute_broker_offset()
-                            self.connected = True
-                            return True
+                            fresh_cnt = self._count_fresh_mt5_pairs() if market_open else len(self._mt5_symbol_map)
+                            score = (fresh_cnt, len(self._mt5_symbol_map), -idx, -ping)
+                            log.info("[PriceEngine] Evaluated MT5 %s (Account: %s, Ping: %d us, Mapped: %d/%d, Fresh: %d/%d)",
+                                     name, getattr(acc, 'login', '?'), ping, len(self._mt5_symbol_map), len(config.PAIRS), fresh_cnt, len(config.PAIRS))
+                            if best_choice is None or score > best_choice[0]:
+                                best_choice = (score, name, path)
+                            # Short-circuit if primary already has all 7 pairs mapped and fresh
+                            if fresh_cnt >= len(config.PAIRS) and len(self._mt5_symbol_map) >= len(config.PAIRS):
+                                self.connected = True
+                                return True
                         else:
                             log.warning("[PriceEngine] MT5 %s connection degraded (ping=%d us). Checking next candidate...", name, ping)
             except Exception as e:
                 log.debug("[PriceEngine] MT5 launch error for %s: %s", name, e)
 
+        if best_choice is not None:
+            _, best_name, best_path = best_choice
+            if self.active_broker != best_name:
+                mt5.shutdown()
+                mt5.initialize(path=best_path, timeout=5000)
+                self.active_broker = best_name
+                self._resolve_all_mt5_symbols()
+                self._compute_broker_offset()
+            self.connected = True
+            return True
+
         self.active_broker = None
         return False
 
     def _resolve_all_mt5_symbols(self):
-        """Resolves broker-specific symbol names for all 7 pairs."""
+        """Resolves broker-specific symbol names for all 7 pairs (prefers freshest bar + live tick)."""
         if mt5 is None or not self.active_broker:
             return
         all_syms = set(s.name for s in (mt5.symbols_get() or []))
         self._mt5_symbol_map = {}
         for p in config.PAIRS:
-            candidates = [p + "c", p + "-STD", p, p + ".raw", p + ".pro", p + ".m"]
-            chosen = None
+            candidates = [p + "c", p + "-STDc", p + "-STD", p, p + ".crp", p + ".raw", p + ".pro", p + ".m"]
             valid_syms = [c for c in candidates if c in all_syms]
-            for c in valid_syms:
+            best_sym = None
+            best_score = None
+            for idx, c in enumerate(valid_syms):
                 mt5.symbol_select(c, True)
                 t = mt5.symbol_info_tick(c)
-                if t and (t.bid > 0 or t.ask > 0):
-                    chosen = c
-                    break
-            if not chosen and valid_syms:
-                for c in valid_syms:
-                    r = mt5.copy_rates_from_pos(c, mt5.TIMEFRAME_M15, 0, 1)
-                    if r is not None and len(r) > 0:
-                        chosen = c
-                        break
-            if not chosen:
-                chosen = valid_syms[0] if valid_syms else None
-            if chosen:
-                self._mt5_symbol_map[p] = chosen
-                log.info("[PriceEngine] %s mapped to MT5 symbol: %s", p, chosen)
+                has_tick = 1 if (t and (t.bid > 0 or t.ask > 0)) else 0
+                r = mt5.copy_rates_from_pos(c, mt5.TIMEFRAME_M15, 0, 1)
+                bar_ts = int(r[-1]["time"]) if (r is not None and len(r) > 0) else 0
+                score = (1 if bar_ts > 0 else 0, bar_ts, has_tick, -idx)
+                if best_score is None or score > best_score:
+                    best_score = score
+                    best_sym = c
+            if best_sym:
+                self._mt5_symbol_map[p] = best_sym
+                log.info("[PriceEngine] %s mapped to MT5 symbol: %s", p, best_sym)
 
     def _compute_broker_offset(self):
         """Computes offset between MT5 broker server time and true UTC.
@@ -488,17 +548,37 @@ class PriceEngine:
         log.info("[PriceEngine] Broker server UTC offset set to EET standard: %+.1f hours (%d sec)",
                  base_offset / 3600.0, self._broker_offset_sec)
 
+    @staticmethod
+    def _patch_live_bar_if_current(df: pd.DataFrame, tf_key: str, live_p: float):
+        """Update the latest bar's close/high/low ONLY if that bar is current (never mutate stale bars)."""
+        if df is None or df.empty or live_p <= 0:
+            return
+        tf_sec = {"M15": 900, "H1": 3600, "H4": 14400, "D1": 86400, "W1": 604800}.get(tf_key, 900)
+        try:
+            last_idx = df.index[-1]
+            last_ts = float(last_idx.timestamp()) if hasattr(last_idx, "timestamp") else 0.0
+            if last_ts <= 0 or (time.time() - last_ts) > (2 * tf_sec):
+                return
+        except Exception:
+            return
+        df.iloc[-1, df.columns.get_loc("close")] = live_p
+        if live_p > df.iloc[-1]["high"]:
+            df.iloc[-1, df.columns.get_loc("high")] = live_p
+        if live_p < df.iloc[-1]["low"]:
+            df.iloc[-1, df.columns.get_loc("low")] = live_p
+
     def _check_mt5_health(self):
-        """Watchdog: verifies MT5 connection, fails over if primary drops, or reconnects if offline."""
+        """Watchdog: verifies MT5 connection & bar freshness, fails over if degraded or stale."""
         if mt5 is None or not getattr(config, "ENABLE_MT5", True):
             return
         try:
             t_info = mt5.terminal_info() if self.active_broker else None
             is_connected = t_info is not None and getattr(t_info, "connected", False)
             ping = getattr(t_info, "ping_last", 10000000)
-            if not is_connected or ping >= 1000000:
-                log.warning("[PriceEngine] MT5 connection degraded (connected=%s, ping=%d us). Re-initiating bridge / failover...",
-                            is_connected, ping)
+            stale_mt5 = self._is_market_open_utc() and self._count_fresh_mt5_pairs() < len(config.PAIRS)
+            if not is_connected or ping >= 1000000 or stale_mt5:
+                log.warning("[PriceEngine] MT5 %s degraded/stale (connected=%s, ping=%d us, stale=%s). Re-evaluating bridge...",
+                            self.active_broker, is_connected, ping, stale_mt5)
                 self._init_mt5_bridge()
         except Exception as e:
             log.debug("[PriceEngine] MT5 health check note: %s", e)
@@ -602,16 +682,11 @@ class PriceEngine:
             with self._lock:
                 for p, data in updates.items():
                     self.latest_prices[p] = data
-                    # Also dynamically update latest candle bar close in memory
+                    # Also dynamically update latest candle bar close in memory (only if bar is current)
                     for tf in ("M15", "H1"):
                         cached = self.candles_cache.get(p, {}).get(tf)
                         if cached is not None and not cached.empty:
-                            live_p = data["price"]
-                            cached.iloc[-1, cached.columns.get_loc("close")] = live_p
-                            if live_p > cached.iloc[-1]["high"]:
-                                cached.iloc[-1, cached.columns.get_loc("high")] = live_p
-                            if live_p < cached.iloc[-1]["low"]:
-                                cached.iloc[-1, cached.columns.get_loc("low")] = live_p
+                            self._patch_live_bar_if_current(cached, tf, data["price"])
                 self.connected = True
 
             mt5_cnt = sum(1 for d in updates.values() if "mt5" in str(d.get("source", "")))
@@ -745,16 +820,26 @@ class PriceEngine:
                                 ask = round(price + half_spread, 5 if "JPY" not in pair and pair != "XAUUSD" else (3 if pair == "XAUUSD" else 3))
 
                                 with self._lock:
-                                    self.latest_prices[pair] = {
-                                        "price": price,
-                                        "bid": bid,
-                                        "ask": ask,
-                                        "spread": spread_pts,
-                                        "point": point,
-                                        "time": now_sec,
-                                        "symbol": pair,
-                                        "source": "finnhub_ws",
-                                    }
+                                    # Keep MT5 authoritative when MT5 ticks are live & fresh (<30s)
+                                    prev = self.latest_prices.get(pair)
+                                    mt5_live = (
+                                        self.active_broker
+                                        and pair in self._mt5_symbol_map
+                                        and prev
+                                        and str(prev.get("source", "")).startswith("mt5_")
+                                        and (now_sec - float(prev.get("time", 0))) < 30.0
+                                    )
+                                    if not mt5_live:
+                                        self.latest_prices[pair] = {
+                                            "price": price,
+                                            "bid": bid,
+                                            "ask": ask,
+                                            "spread": spread_pts,
+                                            "point": point,
+                                            "time": now_sec,
+                                            "symbol": pair,
+                                            "source": "finnhub_ws",
+                                        }
 
                     elif msg_type == "ping":
                         await ws.send(json.dumps({"type": "pong"}))
@@ -850,12 +935,14 @@ class PriceEngine:
         now_ts = time.time()
 
         # 1. Tier 1: Pull 100% authentic broker candles directly from active MT5
+        mt5_updated_pairs = set()
         if mt5 is not None and self.active_broker:
             success_count = 0
             for pair in config.PAIRS:
                 with self._lock:
                     if pair not in self.candles_cache:
                         self.candles_cache[pair] = {}
+                pair_frames = 0
                 for tf_name in ("M15", "H1", "H4", "D1", "W1"):
                     bar_count = {"M15": 1200, "H1": 1000, "H4": 500, "D1": 365, "W1": 150}.get(tf_name, 800)
                     df_bars = self.fetch_mt5_candles(pair, tf_name, count=bar_count)
@@ -864,7 +951,10 @@ class PriceEngine:
                             self.candles_cache[pair][tf_name] = df_bars
                             self.last_candle_update[pair] = now_ts
                         success_count += 1
-            if success_count > 0:
+                        pair_frames += 1
+                if pair_frames >= 3:
+                    mt5_updated_pairs.add(pair)
+            if len(mt5_updated_pairs) >= len(config.PAIRS):
                 self.connected = True
                 emit_flow("up.mt5_bridge", "eng.price_engine",
                           STATE_LIVE if success_count >= 35 else STATE_FALLBACK,
@@ -873,17 +963,18 @@ class PriceEngine:
                 self._save_disk_cache()
                 return
 
-        # 2. Tier 2: Decoupled yfinance fallback if MT5 is offline
+        # 2. Tier 2: Decoupled yfinance fallback for any pairs not covered by MT5
+        missing_yf = {p: y for p, y in YF_MAP.items() if p not in mt5_updated_pairs}
         emit_flow("up.mt5_bridge", "eng.price_engine", STATE_FALLBACK,
-                  latency_ms=1.0, items=0,
-                  detail="MT5 candles unavailable -> falling back to batch Yahoo Finance OHLCV download")
-        tickers = list(YF_MAP.values())
+                  latency_ms=1.0, items=len(mt5_updated_pairs),
+                  detail=f"MT5 missing {list(missing_yf.keys())} -> falling back to Yahoo Finance OHLCV for missing pairs")
+        tickers = list(missing_yf.values())
 
         # 1. Download H1 (used for H1 and resampled to H4) - 60 days provides ~1,400 H1 bars and ~350 H4 bars
         try:
-            df_h1_raw = yf.download(tickers, period="60d", interval="1h", progress=False)
+            df_h1_raw = yf.download(tickers, period="60d", interval="1h", progress=False) if tickers else pd.DataFrame()
             now_ts = time.time()
-            for pair, yf_sym in YF_MAP.items():
+            for pair, yf_sym in missing_yf.items():
                 try:
                     if len(tickers) == 1:
                         sub = df_h1_raw.copy()
@@ -960,8 +1051,8 @@ class PriceEngine:
 
         # 2. Download M15 for M15 bias and intraday charting (~1,300 bars)
         try:
-            df_m15_raw = yf.download(tickers, period="14d", interval="15m", progress=False)
-            for pair, yf_sym in YF_MAP.items():
+            df_m15_raw = yf.download(tickers, period="14d", interval="15m", progress=False) if tickers else pd.DataFrame()
+            for pair, yf_sym in missing_yf.items():
                 try:
                     if len(tickers) == 1:
                         sub = df_m15_raw.copy()
@@ -995,8 +1086,8 @@ class PriceEngine:
 
         # 3. Download D1 for long-term daily context (1 year = ~250-365 daily bars)
         try:
-            df_d1_raw = yf.download(tickers, period="1y", interval="1d", progress=False)
-            for pair, yf_sym in YF_MAP.items():
+            df_d1_raw = yf.download(tickers, period="1y", interval="1d", progress=False) if tickers else pd.DataFrame()
+            for pair, yf_sym in missing_yf.items():
                 try:
                     if len(tickers) == 1:
                         sub = df_d1_raw.copy()
@@ -1120,14 +1211,9 @@ class PriceEngine:
                         cached = self.candles_cache.get(symbol, {}).get("H4")
             if cached is not None and not cached.empty:
                 df = cached.copy()
-                # Update latest bar's close with real-time Finnhub tick if available
+                # Update latest bar's close with live tick ONLY if bar is current
                 if symbol in self.latest_prices:
-                    live_p = self.latest_prices[symbol]["price"]
-                    df.iloc[-1, df.columns.get_loc("close")] = live_p
-                    if live_p > df.iloc[-1]["high"]:
-                        df.iloc[-1, df.columns.get_loc("high")] = live_p
-                    if live_p < df.iloc[-1]["low"]:
-                        df.iloc[-1, df.columns.get_loc("low")] = live_p
+                    self._patch_live_bar_if_current(df, tf_key, self.latest_prices[symbol]["price"])
                 return df.tail(count)
 
         return pd.DataFrame()

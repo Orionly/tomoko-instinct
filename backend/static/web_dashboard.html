@@ -1765,6 +1765,106 @@
   }
   .w-pair-pill.xau { background: rgba(245, 158, 11, 0.15); border-color: rgba(245, 158, 11, 0.35); color: #fbbf24; }
   .w-implication { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #38bdf8; font-style: italic; }
+
+  /* ================= FOMC INTELLIGENCE DESK ================= */
+  .fomc-desk-container {
+    margin-top: 22px; background: linear-gradient(180deg, rgba(16, 22, 36, 0.96), rgba(10, 14, 23, 0.98));
+    border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 12px; padding: 18px 20px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  }
+  .fomc-header-row {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.14); padding-bottom: 12px; margin-bottom: 14px;
+  }
+  .fomc-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .fomc-select {
+    background: #0d1320; color: #e2e8f0; border: 1px solid rgba(148, 163, 184, 0.28); border-radius: 6px;
+    padding: 5px 9px; font-family: 'JetBrains Mono', monospace; font-size: 11px; cursor: pointer;
+  }
+  .fomc-btn {
+    background: rgba(56, 189, 248, 0.12); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35);
+    border-radius: 6px; padding: 5px 10px; font-family: 'JetBrains Mono', monospace; font-size: 10.5px;
+    font-weight: 700; cursor: pointer; transition: all .15s;
+  }
+  .fomc-btn:hover { background: rgba(56, 189, 248, 0.24); color: #fff; }
+  .fomc-btn:disabled { opacity: 0.55; cursor: wait; }
+  .fomc-stance-pill {
+    font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 800; padding: 4px 10px;
+    border-radius: 999px; letter-spacing: 0.05em; text-transform: uppercase;
+  }
+  .fomc-stance-pill.HAWKISH { background: rgba(239, 68, 68, 0.18); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.45); }
+  .fomc-stance-pill.DOVISH { background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.45); }
+  .fomc-stance-pill.MIXED_WHIPSAW { background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.45); }
+  .fomc-stance-pill.NEUTRAL_HOLD, .fomc-stance-pill.CUSTOM_PASTE { background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4); }
+  .fomc-rate-pill {
+    font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 700; padding: 4px 9px;
+    border-radius: 6px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(148, 163, 184, 0.24); color: #e2e8f0;
+  }
+  .fomc-source-strip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .fomc-src-chip {
+    font-family: 'JetBrains Mono', monospace; font-size: 9.5px; padding: 2px 7px; border-radius: 4px;
+    border: 1px solid rgba(148, 163, 184, 0.2); color: #94a3b8; background: rgba(15, 23, 42, 0.6); text-decoration: none;
+  }
+  .fomc-src-chip.ok { border-color: rgba(16, 185, 129, 0.35); color: #6ee7b7; background: rgba(16, 185, 129, 0.08); }
+  .fomc-headline-banner {
+    background: rgba(56, 189, 248, 0.08); border-left: 3px solid #38bdf8; border-radius: 6px;
+    padding: 10px 13px; font-size: 12.5px; font-weight: 600; color: #f1f5f9; line-height: 1.5; margin-bottom: 14px;
+  }
+  .fomc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media(max-width: 980px) { .fomc-grid { grid-template-columns: 1fr; } }
+  .fomc-card {
+    background: rgba(12, 17, 27, 0.78); border: 1px solid #1e293b; border-radius: 9px; padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .fomc-card-title {
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 800; letter-spacing: 0.06em;
+    color: #38bdf8; text-transform: uppercase; display: flex; align-items: center; justify-content: space-between;
+  }
+  .fomc-ul { margin: 0; padding-left: 16px; display: flex; flex-direction: column; gap: 5px; }
+  .fomc-ul li { font-size: 12px; color: #cbd5e1; line-height: 1.48; }
+  .fomc-inshort {
+    margin-top: 4px; padding: 7px 10px; border-radius: 6px; background: rgba(245, 158, 11, 0.08);
+    border: 1px solid rgba(245, 158, 11, 0.25); font-size: 11.5px; color: #fde68a; line-height: 1.45;
+  }
+  .fomc-rx-chips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 4px; }
+  @media(max-width: 640px) { .fomc-rx-chips { grid-template-columns: repeat(2, 1fr); } }
+  .fomc-rx-chip {
+    background: #0b101b; border: 1px solid #1e293b; border-radius: 6px; padding: 6px 8px;
+    font-family: 'JetBrains Mono', monospace; font-size: 10px;
+  }
+  .fomc-rx-chip .sym { font-weight: 800; color: #e2e8f0; }
+  .fomc-rx-chip .rng { color: #38bdf8; font-size: 9.5px; margin-top: 2px; }
+  .fomc-rx-chip .pat { color: #94a3b8; font-size: 9px; margin-top: 1px; }
+  .fomc-pair-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+  @media(max-width: 720px) { .fomc-pair-grid { grid-template-columns: 1fr; } }
+  .fomc-pair-card {
+    background: rgba(12, 17, 27, 0.85); border: 1px solid #1e293b; border-radius: 8px; padding: 9px 11px;
+    text-decoration: none; display: flex; flex-direction: column; gap: 4px; transition: border-color .15s;
+  }
+  .fomc-pair-card:hover { border-color: rgba(56, 189, 248, 0.45); }
+  .fomc-pair-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .fomc-pair-name { font-family: 'JetBrains Mono', monospace; font-size: 11.5px; font-weight: 800; color: #f8fafc; }
+  .fomc-pair-bias {
+    font-family: 'JetBrains Mono', monospace; font-size: 9.5px; font-weight: 800; padding: 1px 6px; border-radius: 4px;
+  }
+  .fomc-pair-bias.BULLISH { background: rgba(16, 185, 129, 0.18); color: #34d399; }
+  .fomc-pair-bias.BEARISH { background: rgba(239, 68, 68, 0.18); color: #f87171; }
+  .fomc-pair-bias.MIXED, .fomc-pair-bias.RANGE { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+  .fomc-pair-range { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #38bdf8; }
+  .fomc-pair-desc { font-size: 11.5px; color: #cbd5e1; line-height: 1.42; }
+  .fomc-bottom-line {
+    margin-top: 12px; padding: 10px 13px; border-radius: 8px;
+    background: linear-gradient(90deg, rgba(16, 185, 129, 0.08), rgba(56, 189, 248, 0.08));
+    border: 1px solid rgba(56, 189, 248, 0.28); font-size: 12px; color: #e2e8f0; line-height: 1.5;
+  }
+  .fomc-paste-drawer {
+    margin-top: 10px; padding: 12px; border-radius: 8px; background: #0b101b;
+    border: 1px dashed rgba(56, 189, 248, 0.35); display: none; flex-direction: column; gap: 8px;
+  }
+  .fomc-paste-drawer textarea {
+    width: 100%; min-height: 110px; background: #070a12; color: #e2e8f0; border: 1px solid #1e293b;
+    border-radius: 6px; padding: 8px 10px; font-family: 'Inter', sans-serif; font-size: 12px; resize: vertical;
+  }
 </style>
 </head>
 <body>
@@ -2164,6 +2264,44 @@
                 <span class="net-bias-val" id="gold-net-bias-val">EVALUATING...</span>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- FOMC INTELLIGENCE & MARKET EFFECT SECTION -->
+      <div id="fomc-desk-section" class="fomc-desk-container">
+        <div class="fomc-header-row">
+          <div>
+            <div class="section-header" style="color:#38bdf8;">🏛️ FOMC SUMMARY & MARKET EFFECT</div>
+            <div class="section-subheader" id="fomc-subtitle">
+              AUTO-CATCHUP ON STARTUP • STATEMENT DIFF • SEP DOT PLOT • PRESS CONFERENCE • 2-PHASE BROKER REACTION
+            </div>
+            <div class="fomc-source-strip" id="fomc-source-strip"></div>
+          </div>
+          <div class="fomc-controls">
+            <select id="fomc-meeting-select" class="fomc-select" onchange="onFomcMeetingChange()" style="display:none;"></select>
+            <span id="fomc-stance-pill" class="fomc-stance-pill NEUTRAL_HOLD">SYNCING...</span>
+            <span id="fomc-rate-pill" class="fomc-rate-pill">—</span>
+            <button class="fomc-btn" onclick="toggleFomcPasteDrawer()">📋 Paste Transcript</button>
+            <button id="fomc-refresh-btn" class="fomc-btn" onclick="forceRefreshFomc()">🔄 Refresh FOMC</button>
+          </div>
+        </div>
+
+        <div id="fomc-paste-drawer" class="fomc-paste-drawer">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#38bdf8;font-weight:700;">PASTE FOMC TRANSCRIPT / MINUTES / ARTICLE TO SUMMARIZE ON DEMAND</span>
+            <input id="fomc-custom-title" type="text" placeholder="Optional label (e.g. Dec 9 Presser Q&A)" style="background:#070a12;color:#e2e8f0;border:1px solid #1e293b;border-radius:5px;padding:4px 8px;font-size:11px;min-width:220px;">
+          </div>
+          <textarea id="fomc-custom-textarea" placeholder="Paste full FOMC press conference transcript, speech, or minutes text here..."></textarea>
+          <div style="display:flex;justify-content:flex-end;gap:8px;">
+            <button class="fomc-btn" style="background:transparent;color:#94a3b8;border-color:#334155;" onclick="toggleFomcPasteDrawer(false)">Cancel</button>
+            <button id="fomc-custom-submit-btn" class="fomc-btn" onclick="summarizeCustomFomcText()">⚡ Summarize Text</button>
+          </div>
+        </div>
+
+        <div id="fomc-body">
+          <div style="padding:18px;text-align:center;color:#94a3b8;font-family:'JetBrains Mono',monospace;font-size:12px;">
+            Checking federalreserve.gov &amp; caching latest FOMC summary…
           </div>
         </div>
       </div>
@@ -4173,13 +4311,260 @@ function initDeskTips(){
   }, 22000);
 }
 
+/* ================== FOMC INTELLIGENCE DESK ================== */
+let FOMC_STATE = { meetings: [], all_meetings: [], selectedDate: null, customOverride: null };
+
+function fomcEsc(str){
+  if(str === null || str === undefined) return '';
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function toggleFomcPasteDrawer(forceOpen){
+  const el = document.getElementById('fomc-paste-drawer');
+  if(!el) return;
+  const isOpen = el.style.display === 'flex';
+  const show = (typeof forceOpen === 'boolean') ? forceOpen : !isOpen;
+  el.style.display = show ? 'flex' : 'none';
+}
+
+function renderFomcSummaryObj(f){
+  const stanceEl = document.getElementById('fomc-stance-pill');
+  const rateEl = document.getElementById('fomc-rate-pill');
+  const subEl = document.getElementById('fomc-subtitle');
+  const srcEl = document.getElementById('fomc-source-strip');
+  const bodyEl = document.getElementById('fomc-body');
+  if(!bodyEl) return;
+
+  if(!f){
+    if(stanceEl){ stanceEl.className = 'fomc-stance-pill NEUTRAL_HOLD'; stanceEl.textContent = 'WAITING'; }
+    bodyEl.innerHTML = `<div style="padding:18px;text-align:center;color:#94a3b8;font-family:'JetBrains Mono',monospace;font-size:12px;">No cached FOMC summary yet. Click <b>🔄 Refresh FOMC</b> to fetch &amp; summarize the latest Fed release.</div>`;
+    return;
+  }
+
+  const stance = String(f.stance || 'NEUTRAL_HOLD').toUpperCase();
+  if(stanceEl){
+    stanceEl.className = 'fomc-stance-pill ' + stance.replace(/[^A-Z0-9_]/g, '');
+    stanceEl.textContent = stance.replace(/_/g, ' ');
+  }
+  if(rateEl){
+    const bits = [f.rate_action, f.target_range, f.vote_split].filter(Boolean);
+    rateEl.textContent = bits.join(' · ') || '—';
+  }
+  if(subEl){
+    subEl.textContent = `${f.meeting_label || f.meeting_date || 'FOMC'} • CHAIR: ${f.chair || 'Fed Chair'} • MODE: ${f.engine_mode || 'AI'}`;
+  }
+
+  if(srcEl){
+    const s = f.sources || {};
+    const chip = (label, ok, url) => url
+      ? `<a class="fomc-src-chip ${ok ? 'ok' : ''}" href="${fomcEsc(url)}" target="_blank" rel="noopener noreferrer">${label} ${ok ? '✓' : '↗'}</a>`
+      : `<span class="fomc-src-chip ${ok ? 'ok' : ''}">${label} ${ok ? '✓' : '⏳'}</span>`;
+    srcEl.innerHTML = [
+      chip('Statement', s.has_statement, s.statement_url),
+      f.is_sep ? chip('SEP Dots', s.has_sep, s.sep_url) : '',
+      chip('Presser PDF', s.has_presconf_pdf, s.presconf_pdf_url || s.presconf_page_url),
+      chip('Minutes', s.has_minutes, s.minutes_url),
+    ].filter(Boolean).join('');
+  }
+
+  const decBullets = (f.decision_bullets || []).map(b => `<li>${fomcEsc(b)}</li>`).join('');
+  const stmtDiff = (f.statement_changes || []).map(b => `<li>${fomcEsc(b)}</li>`).join('');
+  const surp = f.surprise_section || {};
+  const surpBullets = (surp.bullets || []).map(b => `<li>${fomcEsc(b)}</li>`).join('');
+  const minsBullets = (f.minutes_highlights || []).map(b => `<li>${fomcEsc(b)}</li>`).join('');
+
+  const mr = f.market_reaction || {};
+  const p1Bullets = (mr.phase1_bullets || []).map(b => `<li>${fomcEsc(b)}</li>`).join('');
+  const p2Bullets = (mr.phase2_bullets || []).map(b => `<li>${fomcEsc(b)}</li>`).join('');
+
+  // Verified MT5 + yfinance chips
+  const mdata = f.market_reaction_data || {};
+  const rxChips = [];
+  const macroMap = mdata.macro || {};
+  const pairMap = mdata.pairs || {};
+  [['DXY', macroMap.DXY], ['US10Y', macroMap.US10Y], ['SPX', macroMap.SPX], ['XAUUSD', pairMap.XAUUSD], ['EURUSD', pairMap.EURUSD], ['USDJPY', pairMap.USDJPY]]
+    .forEach(([sym, obj]) => {
+      if(!obj) return;
+      const pct = obj.net_chg_pct != null ? `${obj.net_chg_pct >= 0 ? '+' : ''}${obj.net_chg_pct}%` : '—';
+      rxChips.push(`
+        <div class="fomc-rx-chip">
+          <div class="sym">${fomcEsc(sym)} <span style="color:${(obj.net_chg_pct||0)>=0?'#34d399':'#f87171'};">${pct}</span></div>
+          <div class="rng">${fomcEsc(obj.battleground_range || '—')}</div>
+          <div class="pat">${fomcEsc(String(obj.pattern || '').replace(/_/g, ' '))}</div>
+        </div>
+      `);
+    });
+
+  const prt = f.pair_read_through || {};
+  const pairOrder = ['XAUUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'GBPJPY', 'EURJPY', 'EURGBP', 'DXY', 'EQUITIES'];
+  const pairCards = pairOrder.map(sym => {
+    const item = prt[sym];
+    if(!item) return '';
+    const bias = String(item.bias || 'MIXED').toUpperCase();
+    const isTradeable = !['DXY', 'EQUITIES'].includes(sym);
+    const tag = isTradeable ? 'a' : 'div';
+    const hrefAttr = isTradeable ? `href="/pair/${sym}"` : '';
+    return `
+      <${tag} ${hrefAttr} class="fomc-pair-card">
+        <div class="fomc-pair-top">
+          <span class="fomc-pair-name">${fomcEsc(sym)} ${isTradeable ? '↗' : ''}</span>
+          <span class="fomc-pair-bias ${fomcEsc(bias)}">${fomcEsc(bias)}</span>
+        </div>
+        ${item.battleground_range && item.battleground_range !== 'N/A' ? `<div class="fomc-pair-range">Battleground: ${fomcEsc(item.battleground_range)}</div>` : ''}
+        <div class="fomc-pair-desc">${fomcEsc(item.summary || '')}</div>
+      </${tag}>
+    `;
+  }).filter(Boolean).join('');
+
+  bodyEl.innerHTML = `
+    ${f.headline_takeaway ? `<div class="fomc-headline-banner">⚡ ${fomcEsc(f.headline_takeaway)}</div>` : ''}
+    <div class="fomc-grid">
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div class="fomc-card">
+          <div class="fomc-card-title"><span>📋 The Decision</span><span style="color:#94a3b8;font-size:10px;">${fomcEsc(f.target_range || '')}</span></div>
+          <ul class="fomc-ul">${decBullets || '<li>No decision bullets available.</li>'}</ul>
+          ${stmtDiff ? `<div style="margin-top:6px;padding-top:8px;border-top:1px dashed #1e293b;"><div style="font-family:'JetBrains Mono',monospace;font-size:10px;color:#fbbf24;font-weight:700;margin-bottom:4px;">STATEMENT WORDING SHIFTS</div><ul class="fomc-ul">${stmtDiff}</ul></div>` : ''}
+        </div>
+        <div class="fomc-card">
+          <div class="fomc-card-title"><span>🎯 ${fomcEsc(surp.title || 'Why Markets Reacted')}</span></div>
+          <ul class="fomc-ul">${surpBullets || '<li>No surprise breakdown available.</li>'}</ul>
+          ${surp.in_short ? `<div class="fomc-inshort">${fomcEsc(surp.in_short)}</div>` : ''}
+        </div>
+        ${minsBullets ? `
+        <div class="fomc-card">
+          <div class="fomc-card-title"><span>📝 FOMC Minutes Highlights (Released 3W Later)</span></div>
+          <ul class="fomc-ul">${minsBullets}</ul>
+        </div>` : ''}
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div class="fomc-card">
+          <div class="fomc-card-title"><span>⚡ Market Reaction — 2-Phase Whipsaw</span><span style="color:#94a3b8;font-size:10px;">BROKER + MACRO FEED</span></div>
+          ${p1Bullets ? `<div style="font-size:11px;font-weight:700;color:#f87171;font-family:'JetBrains Mono',monospace;">${fomcEsc(mr.phase1_title || 'Phase 1 (2:00 PM ET Statement + SEP)')}</div><ul class="fomc-ul">${p1Bullets}</ul>` : ''}
+          ${p2Bullets ? `<div style="font-size:11px;font-weight:700;color:#34d399;font-family:'JetBrains Mono',monospace;margin-top:6px;">${fomcEsc(mr.phase2_title || 'Phase 2 (2:30 PM ET Press Conference)')}</div><ul class="fomc-ul">${p2Bullets}</ul>` : ''}
+          ${mr.asia_follow_through ? `<div style="font-size:11.5px;color:#93c5fd;margin-top:4px;">🌏 <b>Follow-through:</b> ${fomcEsc(mr.asia_follow_through)}</div>` : ''}
+          ${rxChips.length ? `<div class="fomc-rx-chips">${rxChips.join('')}</div>` : ''}
+        </div>
+
+        ${pairCards ? `
+        <div class="fomc-card">
+          <div class="fomc-card-title"><span>🧭 What It Means for the Pairs You Watch</span></div>
+          <div class="fomc-pair-grid">${pairCards}</div>
+        </div>` : ''}
+      </div>
+    </div>
+    ${f.bottom_line ? `<div class="fomc-bottom-line"><b>Bottom Line:</b> ${fomcEsc(f.bottom_line)}</div>` : ''}
+  `;
+}
+
+function onFomcMeetingChange(){
+  const sel = document.getElementById('fomc-meeting-select');
+  if(!sel) return;
+  FOMC_STATE.selectedDate = sel.value;
+  FOMC_STATE.customOverride = null;
+  const found = (FOMC_STATE.all_meetings || []).find(m => m.meeting_date === sel.value);
+  if(found) renderFomcSummaryObj(found);
+}
+
+async function pollFomc(){
+  try{
+    const res = await fetch('/api/fomc/latest');
+    if(!res.ok) return;
+    const data = await res.json();
+    FOMC_STATE.meetings = data.meetings || [];
+    FOMC_STATE.all_meetings = data.all_meetings || [];
+
+    const sel = document.getElementById('fomc-meeting-select');
+    if(sel && FOMC_STATE.all_meetings.length > 0){
+      sel.style.display = 'inline-block';
+      const curVal = FOMC_STATE.selectedDate || FOMC_STATE.all_meetings[0].meeting_date;
+      sel.innerHTML = FOMC_STATE.all_meetings.map(m =>
+        `<option value="${fomcEsc(m.meeting_date)}">${fomcEsc(m.meeting_label || m.meeting_date)} (${fomcEsc(m.rate_action || m.stance || 'FOMC')})</option>`
+      ).join('');
+      sel.value = curVal;
+      FOMC_STATE.selectedDate = sel.value;
+    }
+
+    if(FOMC_STATE.customOverride){
+      renderFomcSummaryObj(FOMC_STATE.customOverride);
+    } else {
+      const target = (FOMC_STATE.all_meetings || []).find(m => m.meeting_date === FOMC_STATE.selectedDate) || data.latest;
+      renderFomcSummaryObj(target);
+    }
+  }catch(e){
+    console.warn('[FOMC] Poll failed:', e);
+  }
+}
+
+async function forceRefreshFomc(){
+  const btn = document.getElementById('fomc-refresh-btn');
+  if(btn){ btn.disabled = true; btn.textContent = '⏳ Summarizing...'; }
+  try{
+    FOMC_STATE.customOverride = null;
+    const res = await fetch('/api/fomc/summarize', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ force: true, meeting_date: FOMC_STATE.selectedDate })
+    });
+    const data = await res.json();
+    if(data && data.all_meetings){
+      FOMC_STATE.all_meetings = data.all_meetings;
+      const target = (FOMC_STATE.all_meetings || []).find(m => m.meeting_date === FOMC_STATE.selectedDate) || data.latest;
+      renderFomcSummaryObj(target);
+      await pollFomc();
+    }
+  }catch(e){
+    console.warn('[FOMC] Refresh failed:', e);
+  }finally{
+    if(btn){ btn.disabled = false; btn.textContent = '🔄 Refresh FOMC'; }
+  }
+}
+
+async function summarizeCustomFomcText(){
+  const ta = document.getElementById('fomc-custom-textarea');
+  const titleEl = document.getElementById('fomc-custom-title');
+  const btn = document.getElementById('fomc-custom-submit-btn');
+  const txt = ta ? ta.value.trim() : '';
+  if(txt.length < 60){
+    alert('Please paste at least 60 characters of FOMC transcript or text.');
+    return;
+  }
+  if(btn){ btn.disabled = true; btn.textContent = '⏳ Summarizing...'; }
+  try{
+    const res = await fetch('/api/fomc/summarize', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ custom_text: txt, title: (titleEl && titleEl.value.trim()) || 'Custom FOMC Transcript' })
+    });
+    const data = await res.json();
+    if(data && data.success && data.custom_summary){
+      FOMC_STATE.customOverride = data.custom_summary;
+      renderFomcSummaryObj(data.custom_summary);
+      toggleFomcPasteDrawer(false);
+    } else {
+      alert('Summarization failed: ' + ((data && data.error) || 'Unknown error'));
+    }
+  }catch(e){
+    alert('Request error: ' + e.message);
+  }finally{
+    if(btn){ btn.disabled = false; btn.textContent = '⚡ Summarize Text'; }
+  }
+}
+
 pollMacro();
 poll();
 pollWorldNews();
+pollFomc();
 initDeskTips();
 setInterval(pollMacro, 10000);
 setInterval(poll, 5000);
 setInterval(pollWorldNews, 15000);
+setInterval(pollFomc, 30000);
 setInterval(tick, 1000);
 tick();
 </script>
