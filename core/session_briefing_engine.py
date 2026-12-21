@@ -14,7 +14,6 @@ import time
 import json
 import logging
 import threading
-import urllib.request
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, Optional
 
@@ -24,6 +23,7 @@ from core.macro_scenario_engine import MacroScenarioEngine
 from core.trap_radar_engine import TrapRadarEngine
 from core.decision_zones import calculate_all_decision_zones
 from core.regime_engine import RegimeEngine
+from core.gemini_client import generate_content_with_retry, is_grounding_in_cooldown, grounding_cooldown_remaining_sec
 
 log = logging.getLogger(__name__)
 from core.telemetry_bus import emit_flow, STATE_LIVE, STATE_CACHED, STATE_FALLBACK, STATE_ERROR
@@ -162,7 +162,9 @@ class SessionBriefingEngine:
     ):
         self.api_key = getattr(config, "GEMINI_API_KEY", "")
         self.model = getattr(config, "GEMINI_MODEL", "gemini-2.5-flash")
-        self.enable_web_grounding = bool(getattr(config, "BRIEFING_ENABLE_WEB_GROUNDING", True))
+        self.fallback_models = list(getattr(config, "GEMINI_FALLBACK_MODELS", ["gemini-3-flash-preview"]))
+        self.enable_web_grounding = bool(getattr(config, "BRIEFING_ENABLE_WEB_GROUNDING", False))
+        self._fallback_retry_cooldown_sec = float(getattr(config, "BRIEFING_FALLBACK_RETRY_SEC", 900.0))
         self.price_engine = price_engine
         self.levels_engine = levels_engine
         self.news_engine = news_engine
@@ -664,6 +666,12 @@ class SessionBriefingEngine:
         """
         if not self.api_key or not self.enable_web_grounding:
             return ""
+        if is_grounding_in_cooldown():
+            log.info(
+                "[SessionBriefing] Step 1 Google Search grounding in cooldown (%ds left). Using WorldNewsEngine headlines.",
+                grounding_cooldown_remaining_sec(),
+            )
+            return ""
 
         now_ts = time.time()
         s_key = curr_info.get("session_key")
@@ -696,32 +704,31 @@ class SessionBriefingEngine:
             "- Do NOT recommend trade entry/SL/TP prices or quote conflicting retail broker spot prices (our live MT5 feed handles all price levels)."
         )
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent?key={self.api_key}"
-        body = json.dumps({
-            "contents": [{"parts": [{"text": grounding_prompt}]}],
-            "tools": [{"google_search": {}}],
-        }).encode("utf-8")
-
-        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
         t0 = time.time()
         try:
             log.info("[SessionBriefing] Step 1: Fetching Google-Search-grounded live macro narrative (%s)...", self.model)
-            with urllib.request.urlopen(req, timeout=25.0) as resp:
-                raw_resp = json.loads(resp.read().decode("utf-8"))
-                parts = raw_resp.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                text = "\n".join(str(p.get("text", "")).strip() for p in parts if p.get("text")).strip()
-                if text:
-                    self._grounded_macro_cache = {"session_key": s_key, "text": text, "fetched_at": now_ts}
-                    log.info("[SessionBriefing] Step 1 Grounded macro brief fetched in %.2fs (%d chars).", time.time() - t0, len(text))
-                    emit_flow("up.gemini_cloud", "eng.session_briefing", STATE_LIVE,
-                              latency_ms=(time.time() - t0) * 1000.0, items=len(text),
-                              detail=f"Gemini Step-1 Google Search Grounding succeeded ({len(text)} chars)")
-                    return text
+            _, text, used_model = generate_content_with_retry(
+                api_key=self.api_key,
+                model=self.model,
+                contents_parts=[{"text": grounding_prompt}],
+                tools=[{"google_search": {}}],
+                timeout=25.0,
+                fallback_models=self.fallback_models,
+                max_retries_per_model=1,
+                disable_25_thinking=False,
+            )
+            if text:
+                self._grounded_macro_cache = {"session_key": s_key, "text": text, "fetched_at": now_ts}
+                log.info("[SessionBriefing] Step 1 Grounded macro brief fetched in %.2fs via %s (%d chars).", time.time() - t0, used_model, len(text))
+                emit_flow("up.gemini_cloud", "eng.session_briefing", STATE_LIVE,
+                          latency_ms=(time.time() - t0) * 1000.0, items=len(text),
+                          detail=f"Gemini Step-1 Google Search Grounding succeeded via {used_model} ({len(text)} chars)")
+                return text
         except Exception as e:
             log.warning("[SessionBriefing] Step 1 Google Search grounding skipped/failed (%s). Continuing with WorldNewsEngine headlines.", e)
             emit_flow("up.gemini_cloud", "eng.session_briefing", STATE_FALLBACK,
                       latency_ms=(time.time() - t0) * 1000.0, items=0,
-                      detail=f"Gemini Step-1 Search Grounding failed ({type(e).__name__}: {e}) -> falling back to WorldNewsEngine RSS")
+                      detail=f"Gemini Step-1 Search Grounding failed ({e}) -> falling back to WorldNewsEngine RSS")
         return ""
 
     def is_briefing_stale(self, now_utc: Optional[datetime] = None) -> bool:
@@ -752,6 +759,13 @@ class SessionBriefingEngine:
                     dt = dt.astimezone(timezone.utc)
                 age_hours = (now - dt).total_seconds() / 3600.0
                 if age_hours > 6.0 or age_hours < -0.1:
+                    return True
+                # Auto-upgrade transient rule-based fallbacks once the retry cooldown expires
+                if (
+                    self.api_key
+                    and self.latest_briefing.get("engine_mode") == "SYNTHESIZED_RULE_BASED"
+                    and age_hours >= (self._fallback_retry_cooldown_sec / 3600.0)
+                ):
                     return True
             except Exception:
                 return True
@@ -1596,71 +1610,73 @@ RESPOND ONLY WITH VALID JSON matching this exact structure:
   }}
 }}"""
 
-                url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent?key={self.api_key}"
                 gen_cfg: Dict[str, Any] = {
                     "responseMimeType": "application/json",
                     "maxOutputTokens": 24576,
                 }
-                if "2.5" in str(self.model):
-                    # Cap internal thinking budget so batched 7-pair JSON synthesis finishes fast without timing out
-                    gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
-                body = json.dumps({
-                    "contents": [{"parts": [{"text": f"{SYSTEM_PROMPT}\n\n{user_prompt}"}]}],
-                    "generationConfig": gen_cfg,
-                }).encode("utf-8")
-
-                req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
                 t0 = time.time()
                 try:
                     log.info("[SessionBriefing] Step 2: Dispatching batched 7-pair Battle-Plan call to Gemini (%s)...", self.model)
-                    with urllib.request.urlopen(req, timeout=90.0) as resp:
-                        raw_resp = json.loads(resp.read().decode("utf-8"))
-                        text_content = raw_resp["candidates"][0]["content"]["parts"][0]["text"]
-                        parsed_data = json.loads(text_content)
-                        if isinstance(parsed_data, list) and len(parsed_data) > 0:
-                            parsed_data = parsed_data[0]
-                        elapsed = round(time.time() - t0, 2)
-                        mode_tag = "GEMINI_GROUNDED_AI" if grounded_macro_brief else "GEMINI_AI"
-                        parsed_data["engine_mode"] = mode_tag
-                        parsed_data["fallback_reason"] = None
-                        if not parsed_data.get("macro_regime"):
-                            parsed_data["macro_regime"] = (telemetry.get("macro_telemetry") or {}).get("regime")
-                        log.info("[SessionBriefing] Successfully generated %s briefing in %ss!", mode_tag, elapsed)
+                    _, text_content, used_model = generate_content_with_retry(
+                        api_key=self.api_key,
+                        model=self.model,
+                        contents_parts=[{"text": f"{SYSTEM_PROMPT}\n\n{user_prompt}"}],
+                        generation_config=gen_cfg,
+                        timeout=90.0,
+                        fallback_models=self.fallback_models,
+                        max_retries_per_model=2,
+                        base_backoff_sec=2.0,
+                        disable_25_thinking=True,
+                    )
+                    parsed_data = json.loads(text_content)
+                    if isinstance(parsed_data, list) and len(parsed_data) > 0:
+                        parsed_data = parsed_data[0]
+                    elapsed = round(time.time() - t0, 2)
+                    mode_tag = "GEMINI_GROUNDED_AI" if grounded_macro_brief else "GEMINI_AI"
+                    parsed_data["engine_mode"] = mode_tag
+                    parsed_data["model_used"] = used_model
+                    parsed_data["fallback_reason"] = None
+                    if not parsed_data.get("macro_regime"):
+                        parsed_data["macro_regime"] = (telemetry.get("macro_telemetry") or {}).get("regime")
+                    log.info("[SessionBriefing] Successfully generated %s briefing via %s in %ss!", mode_tag, used_model, elapsed)
+                    emit_flow("up.gemini_cloud", "eng.session_briefing", STATE_LIVE,
+                              latency_ms=(time.time() - t0) * 1000.0, items=len(parsed_data.get("pairs", {})),
+                              detail=f"Gemini Step-2 Battle-Plan succeeded via {used_model} in {elapsed}s ({mode_tag})")
 
-                        # Institutional Assertion Gate: Sanitize & sync every pair from Gemini
-                        for sym, p_plan in parsed_data.get("pairs", {}).items():
-                            p_data = telemetry.get("pairs", {}).get(sym, {})
-                            spot = float(p_data.get("spot_price") or 0.0)
-                            digits = 3 if "JPY" in sym else (2 if sym == "XAUUSD" else 5)
-                            pdh = float(p_data.get("pdh") or (spot * 1.004 if spot else 0.0))
-                            pdl = float(p_data.get("pdl") or (spot * 0.996 if spot else 0.0))
-                            today_high = float(p_data.get("today_high") or spot)
-                            today_low = float(p_data.get("today_low") or spot)
-                            atr = float(p_data.get("h1_atr") or (spot * 0.003 if spot else 1.0))
-                            if atr <= 0:
-                                atr = spot * 0.003 if spot else 1.0
-                            if isinstance(p_plan, dict) and "primary_setup" in p_plan:
-                                p_plan["primary_setup"] = self._validate_and_sanitize_setup(
-                                    p_plan["primary_setup"], sym, spot, atr, digits, pdh, pdl, today_high, today_low,
-                                    decision_zones=p_data.get("decision_zones"),
+                    # Institutional Assertion Gate: Sanitize & sync every pair from Gemini
+                    for sym, p_plan in parsed_data.get("pairs", {}).items():
+                        p_data = telemetry.get("pairs", {}).get(sym, {})
+                        spot = float(p_data.get("spot_price") or 0.0)
+                        digits = 3 if "JPY" in sym else (2 if sym == "XAUUSD" else 5)
+                        pdh = float(p_data.get("pdh") or (spot * 1.004 if spot else 0.0))
+                        pdl = float(p_data.get("pdl") or (spot * 0.996 if spot else 0.0))
+                        today_high = float(p_data.get("today_high") or spot)
+                        today_low = float(p_data.get("today_low") or spot)
+                        atr = float(p_data.get("h1_atr") or (spot * 0.003 if spot else 1.0))
+                        if atr <= 0:
+                            atr = spot * 0.003 if spot else 1.0
+                        if isinstance(p_plan, dict) and "primary_setup" in p_plan:
+                            p_plan["primary_setup"] = self._validate_and_sanitize_setup(
+                                p_plan["primary_setup"], sym, spot, atr, digits, pdh, pdl, today_high, today_low,
+                                decision_zones=p_data.get("decision_zones"),
+                            )
+                            if not str(p_plan["primary_setup"].get("entry_reason") or "").strip():
+                                drv = (p_plan.get("macro_catalyst") or {}).get("primary_driver", "")
+                                eb = p_plan.get("executive_bottom_line", "")
+                                p_plan["primary_setup"]["entry_reason"] = (
+                                    f"{eb} {('Driver: ' + drv) if drv else ''}".strip()
+                                    or f"{p_plan['primary_setup'].get('bias', 'SETUP')} anchored at {p_plan['primary_setup'].get('entry_zone', '')}."
                                 )
-                                if not str(p_plan["primary_setup"].get("entry_reason") or "").strip():
-                                    drv = (p_plan.get("macro_catalyst") or {}).get("primary_driver", "")
-                                    eb = p_plan.get("executive_bottom_line", "")
-                                    p_plan["primary_setup"]["entry_reason"] = (
-                                        f"{eb} {('Driver: ' + drv) if drv else ''}".strip()
-                                        or f"{p_plan['primary_setup'].get('bias', 'SETUP')} anchored at {p_plan['primary_setup'].get('entry_zone', '')}."
-                                    )
-                                # Sync text if sanitizer re-anchored + check TrapRadar conflict
-                                self._sync_plan_text_after_sanitize(p_plan, sym, spot, digits, p_data)
-                                self._apply_trap_conflict_gate(p_plan, p_data.get("trap_radar"))
-                                # Attach full live catalyst_scenarios & trap_radar for UI tabs
-                                if "catalyst_scenarios" not in p_plan and p_data.get("catalyst_scenarios"):
-                                    p_plan["catalyst_scenarios"] = p_data.get("catalyst_scenarios", [])
-                                if "trap_radar" not in p_plan and p_data.get("trap_radar"):
-                                    p_plan["trap_radar"] = p_data.get("trap_radar", {})
+                            # Sync text if sanitizer re-anchored + check TrapRadar conflict
+                            self._sync_plan_text_after_sanitize(p_plan, sym, spot, digits, p_data)
+                            self._apply_trap_conflict_gate(p_plan, p_data.get("trap_radar"))
+                            # Attach full live catalyst_scenarios & trap_radar for UI tabs
+                            if "catalyst_scenarios" not in p_plan and p_data.get("catalyst_scenarios"):
+                                p_plan["catalyst_scenarios"] = p_data.get("catalyst_scenarios", [])
+                            if "trap_radar" not in p_plan and p_data.get("trap_radar"):
+                                p_plan["trap_radar"] = p_data.get("trap_radar", {})
 
-                        return self._store_briefing(parsed_data, curr_info, telemetry=telemetry)
+                    return self._store_briefing(parsed_data, curr_info, telemetry=telemetry)
                 except Exception as e:
                     err_str = f"{type(e).__name__}: {e}"
                     log.warning("[SessionBriefing] Gemini API call error (%s). Falling back to rule-based synthesis.", err_str)

@@ -23,7 +23,13 @@ if not GEMINI_API_KEY:
     except ImportError:
         pass
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-BRIEFING_ENABLE_WEB_GROUNDING = os.getenv("BRIEFING_ENABLE_WEB_GROUNDING", "true").lower() in ("1", "true", "yes")
+GEMINI_FALLBACK_MODELS = [
+    m.strip()
+    for m in os.getenv("GEMINI_FALLBACK_MODELS", "gemini-3-flash-preview").split(",")
+    if m.strip()
+]
+# WorldNewsEngine already supplies zero-quota macro/Fed/FX/metals RSS feeds; keep Google Search Grounding opt-in
+BRIEFING_ENABLE_WEB_GROUNDING = os.getenv("BRIEFING_ENABLE_WEB_GROUNDING", "false").lower() in ("1", "true", "yes")
 
 # Web API (uvicorn)
 API_HOST = "127.0.0.1"

@@ -812,7 +812,7 @@ class WorldNewsEngine:
             if norm in seen_norms:
                 continue
             seen_norms.add(norm)
-            brief_items.append({
+            item_dict: Dict[str, Any] = {
                 "title": title,
                 "source": it.get("source", ""),
                 "published_at": it.get("published_at", ""),
@@ -820,7 +820,11 @@ class WorldNewsEngine:
                 "category": it.get("category", ""),
                 "sentiment": it.get("sentiment", "neutral"),
                 "impacted_pairs": it.get("impacted_pairs", ["GLOBAL"]),
-            })
+            }
+            summary = re.sub(r"\s+", " ", str(it.get("summary") or "")).strip()
+            if summary and summary.lower() != title.lower():
+                item_dict["summary"] = summary[:180]
+            brief_items.append(item_dict)
             if len(brief_items) >= limit:
                 break
         return brief_items

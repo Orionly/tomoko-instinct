@@ -32,6 +32,7 @@ import yfinance as yf
 from bs4 import BeautifulSoup
 
 import config
+from core.gemini_client import generate_content_with_retry, is_grounding_in_cooldown
 
 log = logging.getLogger(__name__)
 
@@ -181,7 +182,8 @@ class FOMCEngine:
         self.macro_engine = macro_engine
         self.api_key = getattr(config, "GEMINI_API_KEY", "")
         self.model = getattr(config, "GEMINI_MODEL", "gemini-2.5-flash")
-        self.enable_web_grounding = bool(getattr(config, "BRIEFING_ENABLE_WEB_GROUNDING", True))
+        self.fallback_models = list(getattr(config, "GEMINI_FALLBACK_MODELS", ["gemini-3-flash-preview"]))
+        self.enable_web_grounding = bool(getattr(config, "BRIEFING_ENABLE_WEB_GROUNDING", False))
 
         self._lock = threading.Lock()
         self._gen_lock = threading.Lock()
@@ -481,9 +483,8 @@ class FOMCEngine:
         Lightweight Google Search Grounding step used when Press Conference PDF is not yet
         posted on federalreserve.gov OR to capture immediate equity/Asia follow-through color.
         """
-        if not self.api_key or not self.enable_web_grounding:
+        if not self.api_key or not self.enable_web_grounding or is_grounding_in_cooldown():
             return ""
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent?key={self.api_key}"
         prompt = (
             f"Search financial news coverage for the Federal Reserve FOMC meeting on {meeting['meeting_label']} "
             f"(decision date {meeting['meeting_date']}). Summarize concisely (max 220 words):\n"
@@ -492,16 +493,18 @@ class FOMCEngine:
             "3. Asia / next-session market follow-through if already open.\n"
             "Only report verified facts; do not invent numbers."
         )
-        body = json.dumps({
-            "contents": [{"parts": [{"text": prompt}]}],
-            "tools": [{"google_search": {}}],
-        }).encode("utf-8")
         try:
-            req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
-            with urllib.request.urlopen(req, timeout=25.0) as resp:
-                raw = json.loads(resp.read().decode("utf-8"))
-                parts = raw.get("candidates", [{}])[0].get("content", {}).get("parts", [])
-                return "\n".join(str(p.get("text", "")).strip() for p in parts if p.get("text")).strip()
+            _, text, _ = generate_content_with_retry(
+                api_key=self.api_key,
+                model=self.model,
+                contents_parts=[{"text": prompt}],
+                tools=[{"google_search": {}}],
+                timeout=25.0,
+                fallback_models=self.fallback_models,
+                max_retries_per_model=1,
+                disable_25_thinking=False,
+            )
+            return text
         except Exception as e:
             log.debug("[FOMCEngine] Grounded presser search skipped: %s", e)
             return ""
@@ -628,27 +631,25 @@ Respond ONLY with valid JSON matching this exact structure:
                 }
             })
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent?key={self.api_key}"
         gen_cfg: Dict[str, Any] = {
             "responseMimeType": "application/json",
             "maxOutputTokens": 12288,
         }
-        if "2.5" in str(self.model):
-            gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
-
-        body = json.dumps({
-            "contents": [{"parts": parts}],
-            "generationConfig": gen_cfg,
-        }).encode("utf-8")
-
-        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=90.0) as resp:
-            raw = json.loads(resp.read().decode("utf-8"))
-            txt = raw["candidates"][0]["content"]["parts"][0]["text"]
-            parsed = json.loads(txt)
-            if isinstance(parsed, list) and parsed:
-                parsed = parsed[0]
-            return parsed if isinstance(parsed, dict) else None
+        _, txt, _ = generate_content_with_retry(
+            api_key=self.api_key,
+            model=self.model,
+            contents_parts=parts,
+            generation_config=gen_cfg,
+            timeout=90.0,
+            fallback_models=self.fallback_models,
+            max_retries_per_model=2,
+            base_backoff_sec=2.0,
+            disable_25_thinking=True,
+        )
+        parsed = json.loads(txt)
+        if isinstance(parsed, list) and parsed:
+            parsed = parsed[0]
+        return parsed if isinstance(parsed, dict) else None
 
     @staticmethod
     def _build_rule_based_summary(
@@ -974,10 +975,7 @@ Respond ONLY with valid JSON matching this exact structure:
             }
             return res
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent?key={self.api_key}"
         gen_cfg: Dict[str, Any] = {"responseMimeType": "application/json", "maxOutputTokens": 8192}
-        if "2.5" in str(self.model):
-            gen_cfg["thinkingConfig"] = {"thinkingBudget": 0}
 
         prompt = (
             f"Summarize the following FOMC / Federal Reserve transcript or article ('{title}') into a concise, "
@@ -990,21 +988,29 @@ Respond ONLY with valid JSON matching this exact structure:
             "pair_read_through ({XAUUSD, EURUSD, GBPUSD, USDJPY, GBPJPY, EURJPY, EURGBP, DXY, EQUITIES} each with {bias, battleground_range, summary}), "
             "bottom_line."
         )
-        body = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": gen_cfg}).encode("utf-8")
-        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=60.0) as resp:
-            raw = json.loads(resp.read().decode("utf-8"))
-            parsed = json.loads(raw["candidates"][0]["content"]["parts"][0]["text"])
-            if isinstance(parsed, list) and parsed:
-                parsed = parsed[0]
-            parsed["is_custom"] = True
-            parsed["engine_mode"] = "GEMINI_FOMC_AI"
-            parsed["generated_at_utc"] = datetime.now(timezone.utc).isoformat()
-            with self._lock:
-                self._custom_summaries.insert(0, parsed)
-                self._custom_summaries = self._custom_summaries[:5]
-            self._save_cache()
-            return parsed
+        _, txt, used_model = generate_content_with_retry(
+            api_key=self.api_key,
+            model=self.model,
+            contents_parts=[{"text": prompt}],
+            generation_config=gen_cfg,
+            timeout=60.0,
+            fallback_models=self.fallback_models,
+            max_retries_per_model=2,
+            base_backoff_sec=2.0,
+            disable_25_thinking=True,
+        )
+        parsed = json.loads(txt)
+        if isinstance(parsed, list) and parsed:
+            parsed = parsed[0]
+        parsed["is_custom"] = True
+        parsed["engine_mode"] = "GEMINI_FOMC_AI"
+        parsed["model_used"] = used_model
+        parsed["generated_at_utc"] = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self._custom_summaries.insert(0, parsed)
+            self._custom_summaries = self._custom_summaries[:5]
+        self._save_cache()
+        return parsed
 
     def _background_sync_loop(self) -> None:
         # Short initial yield so FastAPI binds port immediately without delay
