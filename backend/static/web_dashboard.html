@@ -3960,6 +3960,12 @@ function renderFilteredWorldNews(){
     const timeAgo = formatTimeAgo(it.timestamp);
     const impText = (it.implications && it.implications.length) ? it.implications[0] : '';
     const linkAttr = it.link ? `href="${it.link}" target="_blank" rel="noopener noreferrer"` : 'href="#"';
+    const srcLabel = it.publisher || it.source || '';
+    const wireCount = Number(it.source_count || 1);
+    const wireList = Array.isArray(it.wire_sources) ? it.wire_sources.join(', ').replace(/"/g, '&quot;') : '';
+    const wireBadge = wireCount > 1
+      ? `<span class="w-cat-pill" title="Reported by: ${wireList}" style="color:#94a3b8;border-color:rgba(148,163,184,0.25);">+${wireCount - 1} wire${wireCount > 2 ? 's' : ''}</span>`
+      : '';
 
     return `
       <div class="world-feed-item">
@@ -3967,7 +3973,8 @@ function renderFilteredWorldNews(){
           <div class="w-item-meta">
             <span class="w-severity ${sev}">${sev === 'CRITICAL' ? '🔴 CRITICAL' : sev}</span>
             <span class="w-cat-pill">${cat}</span>
-            <span class="w-source">${it.source || ''}</span>
+            <span class="w-source">${srcLabel}</span>
+            ${wireBadge}
           </div>
           <div class="w-time">${timeAgo}</div>
         </div>

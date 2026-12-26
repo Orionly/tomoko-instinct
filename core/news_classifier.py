@@ -132,18 +132,47 @@ def get_news_classifier() -> FinBERTClassifier:
     return _classifier_instance
 
 
-def analyze_news_item(title: str, summary: str = "") -> Dict[str, Any]:
+def _strip_publisher_suffix(title: str) -> str:
+    """Remove trailing syndicated publisher tags like ' - The Japan Times' or ' - ASHARQ AL-AWSAT English'."""
+    if not title:
+        return ""
+    s = title.strip()
+    if " - " in s:
+        head, tail = s.rsplit(" - ", 1)
+        head = head.strip()
+        tail = tail.strip()
+        if len(head) >= 18 and 2 <= len(tail) <= 60 and not re.match(r"^\d[\d\s.,%+-]*$", tail):
+            return head
+    return s
+
+
+def analyze_news_item(
+    title: str,
+    summary: str = "",
+    precomputed_ai: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """
     High-level intelligence layer:
     Combines FinBERT raw sentiment with Tomoko's domain-specific
     FX & Gold transmission rules (Geopolitical Haven Unwind, Hawkish/Dovish Macro).
+    Pass `precomputed_ai` (e.g. from cache) to re-apply domain rules without re-running ONNX.
     """
-    classifier = get_news_classifier()
-    text = f"{title} {summary}".strip()
+    clean_title = _strip_publisher_suffix(title)
+    clean_summary = _strip_publisher_suffix(summary) if summary else ""
+    text = f"{clean_title} {clean_summary}".strip()
     text_lower = text.lower()
 
-    # Step 1: Raw AI sentiment
-    ai_result = classifier.classify_sentiment(title)
+    # Step 1: Raw AI sentiment (scored on clean headline without publisher noise)
+    if precomputed_ai and precomputed_ai.get("label"):
+        ai_result = {
+            "label": precomputed_ai["label"],
+            "confidence": float(precomputed_ai.get("confidence", 0.5)),
+            "probabilities": precomputed_ai.get("probabilities", {}),
+            "latency_ms": 0.0,
+        }
+    else:
+        classifier = get_news_classifier()
+        ai_result = classifier.classify_sentiment(clean_title or title)
     label = ai_result["label"]
     conf = ai_result["confidence"]
     probs = ai_result["probabilities"]
@@ -158,32 +187,72 @@ def analyze_news_item(title: str, summary: str = "") -> Dict[str, Any]:
                     return True
         return False
 
-    is_geo = has_any([
+    # Context collision guards (prevent utility bills, historical blogs, or domestic fights matching macro rules)
+    is_non_market_war = bool(re.search(
+        r"\b(civil\s+war|confederate|culture\s+war|gang\s+war|streaming\s+war|price\s+war|bidding\s+war|world\s+war\s+[i12]|wwii|cold\s+war\s+era)\b",
+        text_lower,
+    ))
+    is_utility_rate = bool(re.search(
+        r"\b(water|utility|utilities|electricity|power|sewer|trash|parking|insurance|postal|bus|transit|tuition|property\s+tax)\s+rate\s+(hike|hikes|increase|cut|cuts)\b",
+        text_lower,
+    ))
+    is_utility_tariff = bool(re.search(
+        r"\b(energy|electricity|solar|feed-in|grid|battery|batteries|broadband|mobile|roaming|rail|bus|utility)\s+tariff",
+        text_lower,
+    )) and not any(w in text_lower for w in ["trade war", "import tariff", "export tariff", "retaliatory tariff", "trump", "china", "eu"])
+
+    is_geo_keyword = has_any([
         "sanction", "sanctions", "strike", "airstrike", "missile", "drone",
         "war", "invade", "invasion", "military", "ceasefire", "peace", "treaty",
-        "russia", "ukraine", "iran", "israel", "gaza", "lebanon", "red sea", "taiwan"
+        "russia", "ukraine", "iran", "israel", "gaza", "lebanon", "red sea", "taiwan",
+        "hormuz", "strait", "cuba"
     ])
-    
+    is_geo = is_geo_keyword and not is_non_market_war
+
+    # Tier-1 geopolitical theatres capable of moving global XAUUSD/FX safe-haven flows
+    is_tier1_geo_theatre = has_any([
+        "us", "u.s.", "america", "american", "china", "chinese", "russia", "russian",
+        "ukraine", "ukrainian", "moscow", "kyiv", "iran", "iranian", "israel", "israeli",
+        "gaza", "lebanon", "tehran", "middle east", "saudi", "red sea", "hormuz", "suez",
+        "taiwan", "nato", "korea", "europe", "european", "eu", "uk", "britain", "british",
+        "opec", "g7", "g20", "trump", "bessent", "sanction", "sanctions", "cuba", "tariff", "tariffs"
+    ])
+
     is_macro = has_any([
         "cpi", "consumer price index", "inflation", "ppi", "producer price", "interest rate",
-        "rate cut", "rate hike", "hikes rate", "fed", "fomc", "ecb", "boj", "boe", "central bank",
-        "powell", "warsh", "lagarde", "ueda", "bailey", "treasury yields", "bond yields", "payroll", "nonfarm"
-    ])
-    
+        "rate cut", "rate hike", "hikes rate", "fed", "fomc", "ecb", "boj", "boe", "pboc",
+        "central bank", "powell", "warsh", "lagarde", "ueda", "bailey", "treasury yields",
+        "treasury yield", "10-year yield", "bond yields", "payroll", "nonfarm"
+    ]) and not is_utility_rate
+
     is_energy = has_any([
         "oil", "crude", "brent", "wti", "opec", "pipeline", "gas", "fuel"
     ])
 
     is_trade = has_any([
         "tariff", "tariffs", "trade war", "export ban", "import duty", "trade deal"
-    ])
+    ]) and not is_utility_tariff
+
+    # Guard against ceasefire violation headlines (e.g. "Russia attacks Kyiv after Christmas ceasefire")
+    ceasefire_violated = bool(re.search(
+        r"(?:after|breaks?|broken|violates?|violated|ends?|ended|ending|collapses?|collapsed|undermines?|shatters?|breach(?:es|ed)?|resumes?\s+(?:strikes?|attacks?|fighting))\b.{0,30}\b(?:ceasefire|truce)\b"
+        r"|\b(?:ceasefire|truce)\b.{0,25}\b(?:ends?|ended|collapses?|collapsed|shatters?|broken|violated|expires?|expired)",
+        text_lower,
+    ))
 
     # De-escalation semantic anchors (supports AI when confidence is split)
-    has_de_escalation_words = any(w in text_lower for w in [
+    de_escalation_terms = [
         "waive", "waiver", "waiving", "waived", "pause", "pauses", "pausing",
         "stall", "stalls", "stalling", "stalled", "delay", "delays", "delaying", "delayed",
         "suspend", "suspends", "freeze", "shelve", "on hold", "holds off", "hold off",
-        "ceasefire", "truce", "diplomatic", "lift sanction", "lifts sanction", "ease sanction"
+        "diplomatic", "lift sanction", "lifts sanction", "ease sanction"
+    ]
+    if not ceasefire_violated:
+        de_escalation_terms.extend(["ceasefire", "truce"])
+    has_de_escalation_words = any(w in text_lower for w in de_escalation_terms)
+
+    escalation_attack_words = any(w in text_lower for w in [
+        "airstrike", "missile", "attacks ", "attacked ", "strikes ", "killed", "invasion", "invade", "warship", "blockade"
     ])
 
     implications = []
@@ -192,17 +261,22 @@ def analyze_news_item(title: str, summary: str = "") -> Dict[str, Any]:
 
     # Tweak 1: Geopolitical Transmission for Gold & Haven Currencies
     if is_geo or is_trade:
-        impacted_pairs.append("XAUUSD")
-        
-        # If AI detects POSITIVE or de-escalation anchors confirm relief
-        if label == "positive" or (has_de_escalation_words and label != "negative"):
+        if is_tier1_geo_theatre or is_trade:
+            impacted_pairs.append("XAUUSD")
+
+        # If AI detects POSITIVE or de-escalation anchors confirm relief (only for Tier-1 theatres/trade)
+        if (is_tier1_geo_theatre or is_trade) and (label == "positive" or (has_de_escalation_words and label != "negative")) and not ceasefire_violated:
+            if "XAUUSD" not in impacted_pairs:
+                impacted_pairs.append("XAUUSD")
             implications.append("XAUUSD: Geopolitical Relief (Haven Unwind)")
             if any(w in text_lower for w in ["russia", "ukraine", "europe", "gas", "sanction"]):
                 if "EURUSD" not in impacted_pairs:
                     impacted_pairs.append("EURUSD")
                 implications.append("EURUSD: Geopolitical Relief (Tailwind)")
             severity_override = "MEDIUM"  # Relief does not require panic sirens
-        elif label == "negative":
+        elif (label == "negative" or (ceasefire_violated and escalation_attack_words)) and (is_tier1_geo_theatre or is_trade):
+            if "XAUUSD" not in impacted_pairs:
+                impacted_pairs.append("XAUUSD")
             implications.append("XAUUSD: Safe-Haven Inflow (Bullish)")
             severity_override = "HIGH"
 
